@@ -1,4 +1,4 @@
-import {categoryInfo,labelize,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,flatTireProfile,componentTraits,overviewTraits} from './model.js';
+import {categoryInfo,labelize,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,flatTireProfile,componentTraits,overviewTraits,missingWorkMaterials,resourceList} from './model.js';
 
 const SUPABASE_URL='https://ldvphdtvuwemmnolnsjy.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY='sb_publishable_KX1j-PNq_AylKzphq_YCUQ_uzAHvJMR';
@@ -217,7 +217,13 @@ function projectCard(p,canWork){
  const material=`<span>Scrap ${n(p.scrap_cost)}</span><span>Oil ${n(p.oil_cost)}</span><span>Crystals ${n(p.crystal_cost)}</span><span>DC ${n(p.dc)}</span>`;
  const changes=(p.effects??[]).map(e=>`<span class="effect-${changePolarity(e)}">${esc(effectText(e))}</span>`).join(' · ');
  const outcomes=[['nat1','Nat 1','Full cost · +0','bad'],['failure','Failure','Half cost · +0','bad'],['success','Success','Full cost · +1','good'],['nat20','Nat 20','Full cost · +2','great']];
- const controls=canWork&&!done&&['available','in_progress'].includes(p.status)?`<div class="work-results" role="group" aria-label="Construction check result">${outcomes.map(([key,label,hint,style])=>`<button type="button" class="work-result ${style}" data-action="record-result" data-id="${esc(p.id)}" data-outcome="${key}" aria-label="${label}"><strong>${label}</strong><small>${hint}</small></button>`).join('')}</div>`:'';
+ const active=canWork&&!done&&['available','in_progress'].includes(p.status);
+ const missing=active?missingWorkMaterials(p,S.team,'success'):[];
+ const halfAffordable=active&&missingWorkMaterials(p,S.team,'failure').length===0;
+ const controls=active?`<div class="work-results" role="group" aria-label="Construction check result">${outcomes.map(([key,label,hint,style])=>{
+   const unavailable=missingWorkMaterials(p,S.team,key).length>0;
+   return `<button type="button" class="work-result ${style}" data-action="record-result" data-id="${esc(p.id)}" data-outcome="${key}" aria-label="${label}"${unavailable?' disabled':''}><strong>${label}</strong><small>${hint}</small></button>`;
+ }).join('')}</div>${missing.length?`<p class="work-shortage" role="status">Not enough ${esc(resourceList(missing))}${halfAffordable?'<small>Failure is still available at half cost.</small>':''}</p>`:''}`:'';
  return `<article class="project ${done?'is-complete':''}"><div class="project-head"><h3>${esc(p.name)}</h3><span class="badge ${done?'complete':p.action_type==='repair'?'damage':''}">${done?'Complete':labelize(p.action_type)}</span></div><p class="muted small">${changes||esc(p.description)}</p><div class="costs"><span class="cost-label">Per attempt</span>${material}</div><div class="progressbar"><span style="width:${percent}%"></span></div><div class="status-line"><span>${Math.min(n(p.progress),n(p.required_progress))} / ${n(p.required_progress)} Progress</span></div>${controls}</article>`
 }
 function renderDetail(){
@@ -291,16 +297,20 @@ document.addEventListener('click',e=>{
  if(action==='open'){openItem(id);return}if(action==='close'){dialog.close();return}if(action==='scan'){scanDialog();return}
  if(action==='claim')perform(async()=>{const item=await rpc('claim_card',{p_team:S.member.team_id,p_card:id});S.card='';clearUrl('card');S.preview=null;S.selected=item;S.tab='storage';await refresh();renderDetail();toast('Component added to Storage.')});
  if(action==='record-result'){
-   if(S.busy)return;
+   if(S.busy||b.disabled)return;
    const outcome=b.dataset.outcome;
-   document.querySelectorAll('[data-action="record-result"]').forEach(x=>x.disabled=true);
+   const buttons=[...document.querySelectorAll('[data-action="record-result"]')].map(x=>[x,x.disabled]);
+   buttons.forEach(([x])=>x.disabled=true);
    perform(async()=>{
      try{
        const r=await rpc('record_work_result',{p_team:S.member.team_id,p_project:id,p_outcome:outcome});
        await refresh();if(dialog.open&&!S.preview)renderDetail();
        const spent=[['Scrap',r.scrap_spent],['Oil',r.oil_spent],['Crystals',r.crystals_spent]].filter(([,v])=>v>0).map(([name,v])=>v+' '+name).join(', ');
        toast((r.completed?'Project completed!':`+${r.gained} Progress (${r.progress}/${r.required}).`)+(spent?' Spent '+spent+'.':' No materials spent.'));
-     }finally{document.querySelectorAll('[data-action="record-result"]').forEach(x=>x.disabled=false)}
+     }catch(err){
+       await refresh().catch(()=>{});
+       throw err;
+     }finally{buttons.forEach(([x,wasDisabled])=>{if(x.isConnected)x.disabled=wasDisabled})}
    });return;
  }
  if(action==='move')perform(async()=>{await rpc('move_component',{p_team:S.member.team_id,p_component:id,p_destination:destination});await refresh();renderDetail();toast('Moved to '+labelize(destination)+'.')});

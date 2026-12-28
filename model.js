@@ -156,3 +156,17 @@ export function changePolarity(effect){
   }
   return 'neutral';
 }
+
+// A failed check costs half of each resource, floored independently.
+export function missingWorkMaterials(project,team,outcome){
+  const half=outcome==='failure';
+  const entries=[['Scrap','scrap_cost','scrap'],['Oil','oil_cost','oil'],['Conduit Crystals','crystal_cost','conduit_crystals']];
+  return entries.filter(([,cost,stock])=>{
+    const full=Math.max(0,Number(project[cost])||0);
+    const required=half?Math.floor(full/2):full;
+    return (Number(team?.[stock])||0)<required;
+  }).map(([name])=>name);
+}
+export function resourceList(names){
+  return new Intl.ListFormat('en-US',{style:'long',type:'conjunction'}).format(names);
+}
