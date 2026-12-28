@@ -142,6 +142,7 @@ function hulkSpec(label,value,tone='neutral',note=''){
 function renderOverview(){
  const o=computeOverview(S.items,S.projects);
  const installed=sortItems(S.items.filter(c=>c.state==='installed'));
+ const hasMounted=sub=>installed.some(c=>c.definition?.subcategory===sub&&c.definition?.kind!=='modifier');
  const loaded=o.capacity!==null&&o.load>o.capacity,underpowered=o.weight>o.torque;
  return `<div class="toolbar"><div><h1>Scraphulk Overview</h1></div>${btn('Open salvage card','scan','','secondary')}</div>
  <article class="hulk-statblock">
@@ -149,11 +150,11 @@ function renderOverview(){
  <dl class="hulk-core">${hulkCore('Armor Class',o.ac??'—',o.ac==null?'neutral':'positive')}${hulkCore('Hit Points',o.hp,'positive')}${hulkCore('Movement',o.speed+' ft.',o.speed?'positive':'negative')}</dl>
  <dl class="hulk-specs">
  ${hulkSpec('Chassis Load',o.load+' / '+(o.capacity??'—'),loaded?'negative':'neutral')}
- ${hulkSpec('Weight',o.weight,o.weight?'negative':'neutral')}
+ ${hulkSpec('Total Weight',o.weight,o.weight?'negative':'neutral')}
  ${hulkSpec('Torque',o.torque,underpowered?'negative':'positive',o.tireLoss?'−'+o.tireLoss+' from flat tires':'')}
  ${hulkSpec('Engine Efficiency',o.efficiency,o.efficiency?'positive':'neutral')}
- ${hulkSpec('Battery',o.battery+' E',o.battery?'positive':'neutral')}
- ${hulkSpec('Capacitor',o.capacitor+' E',o.capacitor?'positive':'neutral')}
+ ${hasMounted('battery')?hulkSpec('Battery',o.battery+' E',o.battery?'positive':'neutral'):''}
+ ${hasMounted('capacitor')?hulkSpec('Capacitor',o.capacitor+' E',o.capacitor?'positive':'neutral'):''}
  ${hulkSpec('Operators',o.operators,o.operators?'positive':'neutral')}
  </dl>
  ${o.warnings.length?`<div class="warnings"><ul>${o.warnings.map(w=>'<li>'+esc(w)+'</li>').join('')}</ul></div>`:''}
