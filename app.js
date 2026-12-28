@@ -1,4 +1,4 @@
-import {categoryInfo,labelize,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,flatTireProfile,componentTraits,overviewTraits,missingWorkMaterials,resourceList} from './model.js';
+import {categoryInfo,labelize,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,flatTireProfile,componentTraits,overviewTraits,missingWorkMaterials,resourceList} from './model.js?v=392137f5';
 
 const SUPABASE_URL='https://ldvphdtvuwemmnolnsjy.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY='sb_publishable_KX1j-PNq_AylKzphq_YCUQ_uzAHvJMR';
@@ -120,7 +120,7 @@ function sourceLabels(sources=[]){
 }
 function tireCheckboxes(c,title=''){
  const tire=flatTireProfile(c);if(!tire)return '';
- return `<div class="tire-check-group"><div class="tire-check-head">${title?`<strong>${esc(title)}</strong>`:''}<span class="${tire.flats?'value-negative':'muted'}">${tire.flats} / ${tire.count} flat · −${tire.perTire} Torque each</span></div>
+ return `<div class="tire-check-group"><div class="tire-check-head">${title?`<strong>${esc(title)}</strong>`:''}<span class="${tire.flats?'value-negative':'muted'}">${tire.flats} / ${tire.count} flat · −${tire.perTire} Torque each${tire.flats?' · −'+tire.loss+' total':''}</span></div>
  <div class="tire-checks">${Array.from({length:tire.count},(_,i)=>i+1).map(index=>`<label class="tire-check${tire.flatSlots.includes(index)?' is-flat':''}"><input type="checkbox" data-flat-tire="${esc(c.id)}" data-tire-index="${index}" aria-label="${esc((title||c.name)+' tire '+index+' flat')}" ${tire.flatSlots.includes(index)?'checked':''}><span>Tire ${index}</span></label>`).join('')}</div></div>`;
 }
 function statBlockTraits(){
@@ -136,7 +136,7 @@ function statBlockTraits(){
      polarity:polarities.size===1?[...polarities][0]:'neutral',sources:[]});
  }
  const tireComponents=mounted.filter(c=>flatTireProfile(c)),tracked=new Set();
- const tireName=c=>{const peers=tireComponents.filter(x=>x.name===c.name);return c.name+(peers.length>1?' #'+(peers.findIndex(x=>x.id===c.id)+1):'')};
+ const tireName=c=>c.name+' · Pair '+(tireComponents.findIndex(x=>x.id===c.id)+1);
  const rows=traits.map(t=>{
    let controls='';
    if(t.key==='flat_tire'){
