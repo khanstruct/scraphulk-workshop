@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#242722">
+<title>Scraphulk Workshop</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="brand-mark" aria-hidden="true">⚙</span><div><div class="brand-name">Scraphulk Workshop</div><div class="brand-sub">The Pit Tournament</div></div></div>
+  <div id="connection" class="connection" aria-live="polite">Connecting…</div>
+</header>
+<main id="app" tabindex="-1">
+  <section class="entry panel"><h1>Opening the workshop</h1><p class="muted">Connecting to the shared inventory.</p></section>
+</main>
+<nav id="tabs" class="tabs" aria-label="Workshop navigation" hidden>
+  <button data-tab="overview" aria-selected="true"><span aria-hidden="true">▣</span> Overview</button>
+  <button data-tab="storage" aria-selected="false"><span aria-hidden="true">▤</span> Storage</button>
+  <button data-tab="workshop" aria-selected="false"><span aria-hidden="true">⚒</span> Workshop</button>
+</nav>
+<dialog id="detail"><div id="detail-content"></div></dialog>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+<noscript>This workshop requires JavaScript.</noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>

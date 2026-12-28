@@ -1,0 +1,214 @@
+import {categoryInfo,labelize,effective,computeOverview,energyCost,compatibility} from './model.js';
+
+const SUPABASE_URL='https://ldvphdtvuwemmnolnsjy.supabase.co';
+const SUPABASE_PUBLISHABLE_KEY='sb_publishable_KX1j-PNq_AylKzphq_YCUQ_uzAHvJMR';
+const app=document.querySelector('#app'), tabs=document.querySelector('#tabs'), dialog=document.querySelector('#detail'), dc=document.querySelector('#detail-content'), conn=document.querySelector('#connection'), toastEl=document.querySelector('#toast');
+const S={api:null,team:null,member:null,items:[],projects:[],tab:'overview',selected:null,preview:null,filter:'all',search:'',busy:false,live:false,channel:null,refreshTimer:null,invite:readInvite(),card:readCard()};
+const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const esc=x=>String(x??'').replace(/[&<>"']/g,y=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[y]));
+const n=x=>Number(x)||0;
+const stat=(label,value,bad=false)=>`<div class="stat${bad?' bad':''}"><div class="label">${esc(label)}</div><div class="value">${esc(value??'—')}</div></div>`;
+const btn=(label,action,id='',style='secondary',extra='')=>`<button type="button" class="btn ${style}" data-action="${esc(action)}" data-id="${esc(id)}" ${extra}>${esc(label)}</button>`;
+function readInvite(){return new URLSearchParams(location.hash.slice(1)).get('join')??new URLSearchParams(location.search).get('join')??''}
+function readCard(){return new URLSearchParams(location.search).get('card')??new URLSearchParams(location.hash.slice(1)).get('card')??''}
+const readLocal=k=>{try{return localStorage.getItem(k)}catch{return null}};
+const writeLocal=(k,v)=>{try{localStorage.setItem(k,v)}catch{}};
+function getImage(raw){try{const u=new URL(raw,location.href);return ['https:','http:'].includes(u.protocol)?u.href:null}catch{return null}}
+const cName=c=>c.name_override??c.definition?.name??'Component';
+const perItem=(id)=>S.items.find(x=>x.id===id);
+const ownProjects=(id)=>S.projects.filter(p=>p.component_id===id);
+const effectiveItem=(c)=>effective(c,S.items,S.projects);
+let toastTimer;
+function toast(message,error=false){toastEl.textContent=message;toastEl.className=error?'error':'';toastEl.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>toastEl.hidden=true,4500)}
+function setStatus(text,live=false){conn.textContent=text;conn.classList.toggle('live',live)}
+function requireResult(res){if(res.error)throw new Error(res.error.message);return res.data}
+async function rpc(name,args){return requireResult(await S.api.rpc(name,args))}
+function niceError(e){const m=e?.message??String(e);if(/anonymous sign-ins are disabled|anonymous provider/i.test(m))return 'Anonymous sign-ins are not enabled in Supabase. Ask the DM to enable them.';return m}
+function clearUrl(field){const u=new URL(location.href);u.searchParams.delete(field);const h=new URLSearchParams(u.hash.slice(1));h.delete(field);u.hash=h.toString();history.replaceState({},'',u)}
+function showJoin(note=''){tabs.hidden=true;app.innerHTML=`<section class="entry panel"><h1>Join the workshop</h1><p class="muted">Use your private invitation and character name. This browser will remember your session.</p>${note?`<div class="notice error" role="alert">${esc(note)}</div>`:''}
+<form class="form" id="join-form"><label>Character name<input name="name" required maxlength="40" autocomplete="nickname" placeholder="e.g. Lyra"></label><label>Workshop invitation<input name="invite" required autocomplete="off" autocapitalize="none" spellcheck="false" value="${esc(S.invite)}" placeholder="Paste your invitation code"></label><button class="btn full" type="submit">Join Workshop</button></form>${S.card?'<p class="footer-note">Your salvage card will open after you join.</p>':''}</section>`;setStatus('Not joined')}
+async function getMembership(){
+ const membership=requireResult(await S.api.from('team_members').select('team_id,role,display_name'));
+ if(!membership?.length)return false;
+ const last=readLocal('scraphulk.activeTeam');
+ S.member=membership.find(m=>m.team_id===last)??membership[0];writeLocal('scraphulk.activeTeam',S.member.team_id);return true;
+}
+async function refresh(render=true){
+ if(!S.member)return;
+ const tid=S.member.team_id;
+ const [teamRes,itemRes]=await Promise.all([
+   S.api.from('teams').select('*').eq('id',tid).single(),
+   S.api.from('components').select('*,definition:component_definitions(*)').eq('team_id',tid).order('created_at')
+ ]);
+ const team=requireResult(teamRes),items=requireResult(itemRes)??[];
+ const ids=items.map(x=>x.id);
+ const projects=ids.length?requireResult(await S.api.from('construction_projects').select('*').in('component_id',ids).order('created_at')):[];
+ S.team=team;S.items=items;S.projects=projects??[];
+ if(render){renderPage();if(dialog.open&&!S.preview&&S.selected&&!dialog.contains(document.activeElement?.closest('form')))renderDetail();}
+}
+function subscribe(){
+ if(S.channel)S.api.removeChannel(S.channel);
+ const team=S.member.team_id;
+ const update=()=>{clearTimeout(S.refreshTimer);S.refreshTimer=setTimeout(()=>refresh().catch(e=>toast(niceError(e),true)),120)};
+ S.channel=S.api.channel('workshop-'+team)
+ .on('postgres_changes',{event:'*',schema:'public',table:'teams',filter:'id=eq.'+team},update)
+ .on('postgres_changes',{event:'*',schema:'public',table:'components',filter:'team_id=eq.'+team},update)
+ .on('postgres_changes',{event:'*',schema:'public',table:'construction_projects'},update)
+ .subscribe(s=>{S.live=s==='SUBSCRIBED';setStatus(S.live?'● Live':s==='CHANNEL_ERROR'?'Sync interrupted':'Connecting…',S.live)});
+}
+async function enter(){
+ await refresh();tabs.hidden=false;subscribe();setStatus('Connecting…');
+ if(S.card){await openCard(S.card);}
+}
+async function join(form){
+ const formData=new FormData(form);const name=String(formData.get('name')??'').trim(),code=String(formData.get('invite')??'').trim();
+ // Accept both raw codes and complete invitation links.
+ const parsed=parseCode(code,'join');if(!parsed)throw new Error('Enter a valid workshop invitation.');
+ const session=requireResult(await S.api.auth.getSession()).session;
+ if(!session)requireResult(await S.api.auth.signInAnonymously());
+ const teamId=await rpc('join_workshop',{p_code:parsed,p_name:name});
+ writeLocal('scraphulk.activeTeam',teamId);S.invite='';clearUrl('join');
+ if(!await getMembership())throw new Error('Could not load your workshop membership.');
+ await enter();toast('Welcome, '+name+'.');
+}
+function parseCode(raw,key='card'){
+ if(UUID.test(raw))return raw;
+ try{const u=new URL(raw);const val=u.searchParams.get(key)??new URLSearchParams(u.hash.slice(1)).get(key);return UUID.test(val??'')?val:null}catch{return null}
+}
+function resourceBar(){
+ return `<div class="resourcebar"><div class="resource"><strong>${n(S.team.scrap)}</strong>Scrap</div><div class="resource"><strong>${n(S.team.oil)}</strong>Oil</div><div class="resource"><strong>${n(S.team.conduit_crystals)}</strong>Conduit Crystals</div></div>`;
+}
+function effectiveState(c){return c.state==='attached'?perItem(c.parent_component_id)?.state??'attached':c.state}
+function statSummary(c){
+ const s=c.stats;
+ if(c.category==='movement')return `Torque ${n(s.torque)} · ${n(s.base_speed_ft)} ft. base`;
+ if(c.category==='structure')return `Capacity ${s.weight_capacity??'—'} · AC ${s.base_ac??'—'}`;
+ if(c.subcategory==='engine')return `Efficiency ${s.efficiency??'—'}`;
+ if(c.subcategory==='battery')return `${s.energy_capacity??0} Energy capacity`;
+ if(c.subcategory==='operator_station')return `${s.operator_capacity??1} operator${s.operator_capacity===1?'':'s'}`;
+ if(s.ac_bonus!=null)return `+${s.ac_bonus} AC`;
+ if(s.damage_dice_count!=null)return `${damageString(s)} · ${s.range_ft??s.reach_ft??'—'} ft.`;
+ if(c.kind==='modifier')return 'Transferable modifier';
+ return `${c.weight} Wt · ${c.hp} HP`;
+}
+function itemCard(item){
+ const c=effectiveItem(item),cat=categoryInfo[c.category]??['Component','◇'],image=c.image_url?getImage(c.image_url):null;
+ const sub=labelize(c.subcategory),mod=c.kind==='modifier'?' · Modifier':'',count=S.items.filter(x=>x.parent_component_id===item.id).length;
+ return `<button type="button" class="component-card category-${esc(c.category)}" data-action="open" data-id="${esc(item.id)}"><span class="thumb">${image?`<img src="${esc(image)}" alt="">`:esc(cat[1])}</span><span><span class="name">${esc(c.name)}</span><br><span class="kind">${esc(sub+mod)}${count?' · '+count+' attached':''}</span><br><span class="meta">${esc(statSummary(c))}</span></span><span class="arrow" aria-hidden="true">›</span></button>`
+}
+function listCards(items,empty){return items.length?`<div class="component-grid">${items.map(itemCard).join('')}</div>`:`<div class="empty">${esc(empty)}</div>`}
+const sortItems=items=>[...items].sort((a,b)=>String(a.definition?.category??'').localeCompare(String(b.definition?.category??''))||cName(a).localeCompare(cName(b)));
+function renderOverview(){
+ const o=computeOverview(S.items,S.projects);
+ const installed=sortItems(S.items.filter(c=>c.state==='installed'));return `<div class="toolbar"><div><h1>Scraphulk Overview</h1><p class="muted">${esc(S.team.name)} · Day ${n(S.team.tournament_day)}${S.team.is_prototype?' · Prototype':''}</p></div>${btn('Open salvage card','scan','','secondary')}</div>
+ <div class="stats">${stat('HP',o.hp)}${stat('AC',o.ac??'—')}${stat('Movement',o.speed+' ft.',!o.speed)}${stat('Engine Efficiency',o.efficiency)}${stat('Chassis Load',o.load+' / '+(o.capacity??'—'),o.capacity!==null&&o.load>o.capacity)}${stat('Weight / Torque',o.weight+' / '+o.torque,o.weight>o.torque)}${stat('Battery',o.battery+' E')}${stat('Operators',o.operators)}</div>
+ ${o.warnings.length?`<div class="warnings"><ul>${o.warnings.map(w=>'<li>'+esc(w)+'</li>').join('')}</ul></div>`:''}${resourceBar()}
+ <div class="section-head"><h2>Installed components</h2><span class="muted">${installed.length} devices</span></div>${listCards(installed,'Nothing installed. Add a component from the Workshop.')}`;
+}
+function renderInventory(){
+ const inShop=S.tab==='workshop',base=S.items.filter(x=>x.state===S.tab),catOptions=Object.entries(categoryInfo).map(([k,[l]])=>`<option value="${k}" ${S.filter===k?'selected':''}>${l}</option>`).join('');
+ const filtered=sortItems(base.filter(x=>(S.filter==='all'||x.definition?.category===S.filter)&&(!S.search||cName(x).toLowerCase().includes(S.search.toLowerCase())||String(x.definition?.subcategory??'').toLowerCase().includes(S.search.toLowerCase()))));
+ return `<div class="toolbar"><div><h1>${inShop?'Workshop':'Storage'}</h1><p class="muted">${base.length} component${base.length===1?'':'s'}${inShop?' · Repair, upgrade and install.':''}</p></div>${btn('Open salvage card','scan','','secondary')}</div>${resourceBar()}
+ <div class="tools"><input id="search" aria-label="Search components" placeholder="Search components" value="${esc(S.search)}"><select id="filter" aria-label="Component category"><option value="all">All categories</option>${catOptions}</select></div><div id="inventory-list">${listCards(filtered,inShop?'Move a component here from Storage to begin work.':'No matching components in Storage.')}</div>`;
+}
+function renderPage(){
+ if(!S.team)return;
+ const old=document.activeElement?.id==='search'?[document.activeElement.selectionStart,document.activeElement.selectionEnd]:null;
+ app.innerHTML=S.tab==='overview'?renderOverview():renderInventory();tabs.querySelectorAll('button').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===S.tab)));
+ if(old){const input=document.querySelector('#search');if(input){input.focus();input.setSelectionRange(...old)}}
+}
+function damageString(s){if(s.damage_dice_count==null||s.damage_die_sides==null)return '—';const b=n(s.damage_bonus);return s.damage_dice_count+'d'+s.damage_die_sides+(b>0?'+'+b:b<0?String(b):'')}
+function effectText(e){
+ const labels={'stats.attack_bonus':'Attack','stats.range_ft':'Range','stats.damage_dice_count':'Damage dice','stats.base_speed_ft':'Base Speed','stats.torque':'Torque','stats.weight_capacity':'Weight Capacity','stats.base_ac':'AC','stats.ac_bonus':'AC','stats.energy_capacity':'Battery Capacity','stats.operator_capacity':'Operator Capacity','stats.occupant_size':'Occupant size','stats.protected_energy':'Protected Energy','base_energy_cost':'Base Energy Cost','weight':'Weight','hp':'HP','special_features':'Feature'};
+ const label=labels[e.path]??labelize(String(e.path??'').replace(/^stats\./,''));
+ if(e.op==='remove_key')return 'Remove '+labelize(e.value);
+ if(e.op==='add')return (n(e.value)>=0?'+':'')+e.value+' '+label;
+ if(e.op==='set')return label+': '+labelize(e.value);return label;
+}
+function projectCard(p,canWork){
+ const done=p.status==='completed',percent=Math.min(100,Math.floor(100*n(p.progress)/Math.max(1,n(p.required_progress)))),paid=p.resources_paid;
+ const material=`<span>Scrap ${n(p.scrap_cost)}</span><span>Oil ${n(p.oil_cost)}</span><span>Crystals ${n(p.crystal_cost)}</span><span>DC ${n(p.dc)}</span>`;
+ return `<article class="project ${done?'is-complete':''}"><div class="project-head"><h3>${esc(p.name)}</h3><span class="badge ${done?'complete':p.action_type==='repair'?'damage':''}">${done?'Complete':labelize(p.action_type)}</span></div><p class="muted small">${esc((p.effects??[]).map(effectText).join(' · ')||p.description)}</p><div class="costs">${material}${paid?'<span>Materials paid</span>':''}</div><div class="progressbar"><span style="width:${percent}%"></span></div><div class="status-line"><span>${n(p.progress)} / ${n(p.required_progress)} Progress</span></div>
+ ${canWork&&!done&&['available','in_progress'].includes(p.status)?`<form class="work-form" data-project="${esc(p.id)}"><input type="number" required min="-20" max="100" inputmode="numeric" placeholder="Physical check total" aria-label="Total of physical construction check"><button class="btn small" type="submit">Record work</button></form>`:''}</article>`
+}
+function renderDetail(){
+ const item=S.preview?.component??perItem(S.selected);if(!item){dialog.close();return}
+ const previews=!!S.preview, projects=previews?S.preview.projects??[]:ownProjects(item.id);
+ const temp=previews?{...item,definition:S.preview.definition}:item;
+ const c=effective(temp,previews?[temp]:S.items,previews?projects:S.projects);
+ const o=computeOverview(S.items,S.projects),s=c.stats,cat=categoryInfo[c.category]??['Component','◇'];const image=c.image_url?getImage(c.image_url):null;
+ const installed=effectiveState(item)==='installed', isModifier=c.kind==='modifier', stats=[stat('Weight',c.weight),stat('HP',c.hp)];
+ if(c.base_energy_cost!=null){stats.push(stat('Base Energy',c.base_energy_cost),stat('Adjusted Energy',energyCost(c.base_energy_cost,o.efficiency)))}
+ const statLabels={weight_capacity:'Capacity',base_ac:'Base AC',torque:'Torque',base_speed_ft:'Base Speed',range_ft:'Range',reach_ft:'Reach',attack_bonus:'Attack',efficiency:'Efficiency',energy_capacity:'Battery Capacity',protected_energy:'Protected Energy',operator_capacity:'Operators',occupant_size:'Occupant size',ac_bonus:'AC Bonus'};
+ for(const [k,v] of Object.entries(s)){
+   if(['damage_dice_count','damage_die_sides','damage_bonus','minimum_weight'].includes(k)||v==null||typeof v==='object')continue;
+   const display=k.endsWith('_ft')?v+' ft.':(['attack_bonus','ac_bonus'].includes(k)&&v>=0?'+'+v:typeof v==='string'?labelize(v):v);
+   stats.push(stat(statLabels[k]??labelize(k),display));
+ }
+ if(s.damage_dice_count!=null)stats.push(stat('Damage',damageString(s)));
+ const attached=previews?[]:S.items.filter(a=>a.parent_component_id===item.id&&a.state==='attached');
+ let actions='';
+ if(previews)actions=item.state==='unclaimed'?btn('Send to Storage','claim',item.card_token,'', 'style="flex:1"'):`<span class="badge complete">Already claimed · ${esc(labelize(item.state))}</span>`;
+ else if(item.state==='storage')actions=btn('Move to Workshop','move',item.id,'','data-destination="workshop"');
+ else if(item.state==='installed')actions=btn('Send to Workshop','move',item.id,'secondary','data-destination="workshop"')+btn('Send to Storage','move',item.id,'secondary','data-destination="storage"');
+ else if(item.state==='attached')actions=btn('Detach to Workshop','move',item.id,'secondary','data-destination="workshop"')+btn('Detach to Storage','move',item.id,'secondary','data-destination="storage"');
+ else if(item.state==='workshop'){
+  if(isModifier){
+   const targets=S.items.filter(x=>x.state==='installed'||x.state==='workshop').filter(x=>compatibility(c,effectiveItem(x)));
+   actions=targets.length?`<form id="attach-form" data-id="${esc(item.id)}" class="form"><label>Attach to<select required name="device">${targets.map(x=>`<option value="${esc(x.id)}">${esc(cName(x))} (${esc(labelize(x.state))})</option>`).join('')}</select></label><button class="btn" type="submit">Attach modifier</button></form>`:'<span class="muted">No compatible device in Workshop or installed.</span>';
+  }else actions=btn('Install on Scraphulk','move',item.id,'','data-destination="installed"'+(!item.is_functional?' disabled':''));
+  actions+=btn('Return to Storage','move',item.id,'secondary','data-destination="storage"');
+ }
+ const desc=[...(c.special_features??[]).map(f=>f.description??f.key),...(c.modifier_effects??[]).map(effectText)];
+ dc.innerHTML=`<div class="detail-header"><div><div class="detail-label">${esc(cat[0]+' · '+labelize(c.subcategory))}</div><h2>${esc(c.name)}</h2></div><button class="close" data-action="close" aria-label="Close">×</button></div>
+ <div class="detail-body category-${esc(c.category)}">${image?`<img class="hero-image" src="${esc(image)}" alt="${esc(c.name)}">`:''}
+ <p class="muted">${esc(c.description??'')}</p><div class="detail-info">${stats.join('')}</div>
+ ${desc.length?`<div><h3>Features</h3><ul class="features">${desc.map(x=>'<li>'+esc(x)+'</li>').join('')}</ul></div>`:''}
+ ${attached.length?`<div><h3>Attached modifiers</h3>${attached.map(a=>`<div class="attachment-row"><span>${esc(cName(a))}</span>${btn('View','open',a.id,'ghost small')}</div>`).join('')}</div>`:''}
+ ${projects.length?`<div><h3>Repairs & upgrades</h3>${projects.map(p=>projectCard(p,!previews&&item.state==='workshop')).join('')}</div>`:''}
+ ${item.state==='workshop'&&projects.some(p=>!p.resources_paid&&p.status==='available')?'<p class="footer-note">Starting a project spends its listed materials on the first recorded check.</p>':''}
+ <div class="actions">${actions}</div></div>`;
+ if(!dialog.open)dialog.showModal();
+}
+function openItem(id){S.preview=null;S.selected=id;renderDetail()}
+async function openCard(raw){
+ const code=parseCode(String(raw).trim(),'card');if(!code)throw new Error('Enter a valid card code or scan the printed QR code.');
+ S.card=code;S.selected=null;S.preview=await rpc('preview_card',{p_team:S.member.team_id,p_card:code});renderDetail()
+}
+function scanDialog(){
+ S.preview=null;S.selected=null;dc.innerHTML=`<div class="detail-header"><h2>Open salvage card</h2><button class="close" data-action="close" aria-label="Close">×</button></div><div class="detail-body"><p class="muted">Scan the printed QR code with your phone camera or paste the card link here.</p><form class="scan-form" id="scan-form"><input name="card" required placeholder="Card URL or code" aria-label="Card URL or code"><button type="submit" class="btn">View Component</button></form></div>`;if(!dialog.open)dialog.showModal();
+}
+async function perform(fn){
+ if(S.busy)return;
+ S.busy=true;
+ try{await fn()}catch(e){toast(niceError(e),true)}finally{S.busy=false}
+}
+document.addEventListener('click',e=>{
+ const tab=e.target.closest('[data-tab]');if(tab){S.tab=tab.dataset.tab;S.search='';S.filter='all';renderPage();return}
+ const b=e.target.closest('[data-action]');if(!b)return;const {action,id,destination}=b.dataset;
+ if(action==='open'){openItem(id);return}if(action==='close'){dialog.close();return}if(action==='scan'){scanDialog();return}
+ if(action==='claim')perform(async()=>{const item=await rpc('claim_card',{p_team:S.member.team_id,p_card:id});S.card='';clearUrl('card');S.preview=null;S.selected=item;S.tab='storage';await refresh();renderDetail();toast('Component added to Storage.')});
+ if(action==='move')perform(async()=>{await rpc('move_component',{p_team:S.member.team_id,p_component:id,p_destination:destination});await refresh();renderDetail();toast('Moved to '+labelize(destination)+'.')});
+});
+document.addEventListener('submit',e=>{
+ const f=e.target;if(f.id==='join-form'){e.preventDefault();const submit=f.querySelector('button');submit.disabled=true;perform(async()=>{try{await join(f)}catch(x){showJoin(niceError(x));throw x}finally{submit.disabled=false}})}
+ else if(f.id==='scan-form'){e.preventDefault();const value=new FormData(f).get('card');perform(()=>openCard(value))}
+ else if(f.classList.contains('work-form')){e.preventDefault();const check=Number(f.querySelector('input').value),id=f.dataset.project;perform(async()=>{const r=await rpc('record_work',{p_team:S.member.team_id,p_project:id,p_check:check});await refresh();renderDetail();toast(r.completed?'Project completed!':`+${r.gained} Progress recorded (${r.progress}/${r.required}).`)})}
+ else if(f.id==='attach-form'){e.preventDefault();const device=new FormData(f).get('device'),id=f.dataset.id;perform(async()=>{await rpc('attach_modifier',{p_team:S.member.team_id,p_modifier:id,p_device:device});await refresh();S.selected=device;renderDetail();toast('Modifier attached.')})}
+});
+document.addEventListener('input',e=>{if(e.target.id==='search'){S.search=e.target.value;renderPage()}});
+document.addEventListener('change',e=>{if(e.target.id==='filter'){S.filter=e.target.value;renderPage()}});
+dialog.addEventListener('close',()=>{S.selected=null;S.preview=null;});
+window.addEventListener('focus',()=>{if(S.member)refresh().catch(e=>toast(niceError(e),true))});
+async function start(){
+ try{
+  const {createClient}=await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/+esm');
+  S.api=createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:true,autoRefreshToken:true}});
+  const session=requireResult(await S.api.auth.getSession()).session;
+  if(session&&await getMembership()){
+    await enter();
+    if(S.invite&&UUID.test(S.invite)){toast('This browser already belongs to a workshop.')}
+  }else showJoin();
+ }catch(e){showJoin(niceError(e));setStatus('Connection issue');if(!S.api){const form=document.querySelector('#join-form');form.querySelector('button').disabled=true}}
+}
+start();
