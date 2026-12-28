@@ -75,9 +75,25 @@ function parseCode(raw,key='card'){
  if(UUID.test(raw))return raw;
  try{const u=new URL(raw);const val=u.searchParams.get(key)??new URLSearchParams(u.hash.slice(1)).get(key);return UUID.test(val??'')?val:null}catch{return null}
 }
+const resourceTypes=[['scrap','Scrap','salvage_scrap'],['oil','Oil','salvage_oil'],['conduit_crystals','Conduit Crystals','salvage_crystals']];
 function resourceBar(){
- return `<div class="resourcebar"><div class="resource"><strong>${n(S.team.scrap)}</strong>Scrap</div><div class="resource"><strong>${n(S.team.oil)}</strong>Oil</div><div class="resource"><strong>${n(S.team.conduit_crystals)}</strong>Conduit Crystals</div></div>`;
+ return `<div class="resourcebar">${resourceTypes.map(([key,name])=>{
+   const amount=n(S.team[key]);
+   return `<div class="resource resource-adjust"><div class="resource-amount"><strong>${amount}</strong><span>${name}</span></div><div class="resource-arrows" role="group" aria-label="Adjust ${name}"><button type="button" data-action="adjust-resource" data-id="${key}" data-delta="1" aria-label="Increase ${name}">▲</button><button type="button" data-action="adjust-resource" data-id="${key}" data-delta="-1" aria-label="Decrease ${name}"${amount<=0?' disabled':''}>▼</button></div></div>`;
+ }).join('')}</div>`;
 }
+function salvageBundle(item){
+ return resourceTypes.map(([key,name,column])=>({key,name,amount:n(item?.[column])})).filter(x=>x.amount>0);
+}
+function salvageBundleView(item){
+ const bundle=salvageBundle(item);
+ if(!bundle.length)return item.salvage_collected_at?'<section class="salvage-resources collected"><p class="muted small">Resources already collected.</p></section>':'';
+ return `<section class="salvage-resources"><h3>Salvage resources</h3><div class="salvage-resource-list">${bundle.map(({name,amount})=>`<div><strong>+${amount}</strong> ${name}</div>`).join('')}</div></section>`;
+}
+function collectedResourceText(result){
+ return resourceTypes.map(([key,name])=>n(result[key])>0?`+${n(result[key])} ${name}`:'').filter(Boolean).join(', ');
+}
+let resourceQueue=Promise.resolve();
 function effectiveState(c){return c.state==='attached'?perItem(c.parent_component_id)?.state??'attached':c.state}
 function statSummary(c){
  const s=c.stats;
@@ -159,7 +175,7 @@ function renderOverview(){
  </dl>
  ${o.warnings.length?`<div class="warnings"><ul>${o.warnings.map(w=>'<li>'+esc(w)+'</li>').join('')}</ul></div>`:''}
  ${statBlockTraits()}
- </article>${resourceBar()}
+ </article>
  <div class="section-head"><h2>Installed components</h2><span class="muted">${installed.length} devices</span></div>${listCards(installed,'Nothing installed. Add a component from the Workshop.')}`;
 }
 function renderInventory(){
@@ -247,7 +263,10 @@ function renderDetail(){
  if(s.damage_dice_count!=null)stats.push(salvageStat('Damage',damageString(s),meta,['stats.damage_dice_count','stats.damage_die_sides','stats.damage_bonus'],valuePolarity('stats.damage',s.damage_dice_count)));
  const attached=previews?[]:S.items.filter(a=>a.parent_component_id===item.id&&a.state==='attached');
  let actions='';
- if(previews)actions=item.state==='unclaimed'?btn('Send to Storage','claim',item.card_token,'', 'style="flex:1"'):`<span class="badge complete">Already claimed · ${esc(labelize(item.state))}</span>`;
+ if(previews)actions=item.state==='unclaimed'?
+  btn('Send to Storage','claim',item.card_token,'','')+
+  btn('Take Resources Only','resources-only',item.card_token,'secondary',salvageBundle(item).length?'':'disabled'):
+  `<span class="badge complete">Already claimed · ${esc(labelize(item.state))}</span>`;
  else if(item.state==='storage')actions=btn('Move to Workshop','move',item.id,'','data-destination="workshop"');
  else if(item.state==='installed')actions=btn('Send to Workshop','move',item.id,'secondary','data-destination="workshop"')+btn('Send to Storage','move',item.id,'secondary','data-destination="storage"');
  else if(item.state==='attached')actions=btn('Detach to Workshop','move',item.id,'secondary','data-destination="workshop"')+btn('Detach to Storage','move',item.id,'secondary','data-destination="storage"');
@@ -264,6 +283,7 @@ function renderDetail(){
  <header class="salvage-heading"><h2>${esc(title)}</h2><div class="salvage-state">${esc(meta.location)} <span class="status-dash">–</span> <strong class="condition ${meta.damaged?'damaged':'ready'}">${meta.condition}</strong></div><div class="detail-label">${esc(cat[0]+' · '+labelize(c.subcategory)+(isModifier?' · Modifier':''))}</div></header>
  <div class="detail-info salvage-stats">${stats.join('')}</div>
  ${renderTraits(c,meta)}
+ ${previews&&item.state==='unclaimed'?salvageBundleView(item):''}
  ${flatTireTracker(c,item,previews)}
  ${attached.length?`<div><h3>Attached modifiers</h3>${attached.map(a=>`<div class="attachment-row"><span>${esc(cName(a))}</span>${btn('View','open',a.id,'ghost small')}</div>`).join('')}</div>`:''}
  ${c.description&&!c.description.startsWith('Prototype')?`<p class="muted salvage-description">${esc(c.description)}</p>`:''}
@@ -296,7 +316,40 @@ document.addEventListener('click',e=>{
  const tab=e.target.closest('[data-tab]');if(tab){S.tab=tab.dataset.tab;S.search='';S.filter='all';renderPage();return}
  const b=e.target.closest('[data-action]');if(!b)return;const {action,id,destination}=b.dataset;
  if(action==='open'){openItem(id);return}if(action==='close'){dialog.close();return}if(action==='scan'){scanDialog();return}
- if(action==='claim')perform(async()=>{const item=await rpc('claim_card',{p_team:S.member.team_id,p_card:id});S.card='';clearUrl('card');S.preview=null;S.selected=item;S.tab='storage';await refresh();renderDetail();toast('Component added to Storage.')});
+ if(action==='adjust-resource'){
+   if(b.disabled||!S.member)return;
+   const team=S.member.team_id,delta=Number(b.dataset.delta);
+   // Queue rapid taps; the database applies each adjustment atomically.
+   resourceQueue=resourceQueue.then(async()=>{
+     try{await rpc('adjust_resource',{p_team:team,p_resource:id,p_delta:delta});await refresh();}
+     catch(err){toast(niceError(err),true)}
+   });return;
+ }
+ if(action==='claim'||action==='resources-only'){
+   if(S.busy||b.disabled)return;
+   const takeComponent=action==='claim';
+   const buttons=[...document.querySelectorAll('[data-action="claim"],[data-action="resources-only"]')].map(x=>[x,x.disabled]);
+   buttons.forEach(([x])=>x.disabled=true);
+   perform(async()=>{
+     try{
+       const result=await rpc('collect_salvage',{p_team:S.member.team_id,p_card:id,p_take_component:takeComponent});
+       const gain=collectedResourceText(result);
+       if(result.claimed){
+         S.card='';clearUrl('card');S.preview=null;S.selected=result.component_id;S.tab='storage';
+         await refresh();
+         if(dialog.open)renderDetail();
+         toast((takeComponent?'Component added to Storage.':'Component is already in your inventory.')+(gain?' Collected '+gain+'.':''));
+       }else{
+         await refresh();
+         if(dialog.open&&S.preview?.component?.card_token===id){
+           S.preview=await rpc('preview_card',{p_team:S.member.team_id,p_card:id});
+           renderDetail();
+         }
+         toast(gain?'Collected '+gain+'. Component left unclaimed.':'No resources remaining on this card.');
+       }
+     }finally{buttons.forEach(([x,wasDisabled])=>{if(x.isConnected)x.disabled=wasDisabled})}
+   });return;
+ }
  if(action==='record-result'){
    if(S.busy||b.disabled)return;
    const outcome=b.dataset.outcome;
