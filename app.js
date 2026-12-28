@@ -1,4 +1,4 @@
-import {categoryInfo,labelize,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,flatTireProfile,componentTraits,overviewTraits,missingWorkMaterials,resourceList} from './model.js?v=392137f5';
+import {categoryInfo,labelize,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,flatTireProfile,componentTraits,overviewTraits,missingWorkMaterials,resourceList} from './model.js?v=dea73d12';
 
 const SUPABASE_URL='https://ldvphdtvuwemmnolnsjy.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY='sb_publishable_KX1j-PNq_AylKzphq_YCUQ_uzAHvJMR';
@@ -149,8 +149,9 @@ function statBlockTraits(){
  if(otherTires.length)rows.push(`<article class="hulk-trait"><p><strong class="hulk-trait-name">Tire condition.</strong></p>${otherTires.map(c=>tireCheckboxes(c,tireName(c))).join('')}</article>`);
  return `<section class="hulk-traits"><h2>Traits</h2><div class="hulk-trait-list">${rows.join('')||'<p class="muted">No active component traits.</p>'}</div></section>`;
 }
-function hulkCore(label,value,tone='neutral'){
- return `<div class="hulk-core-stat"><dt>${esc(label)}</dt><dd class="value-${esc(tone)}">${esc(value)}</dd></div>`;
+function hulkCore(label,value,tone='neutral',cost=null,baseCost=null){
+ const energy=cost==null?'':` <span class="value-negative" style="white-space:nowrap" title="Movement energy: ${esc(baseCost)} base − engine efficiency (minimum 1)" aria-label="${esc(cost)} Energy per Movement action">⚡︎ ${esc(cost)}</span>`;
+ return `<div class="hulk-core-stat"><dt>${esc(label)}${energy}</dt><dd class="value-${esc(tone)}">${esc(value)}</dd></div>`;
 }
 function hulkSpec(label,value,tone='neutral',note=''){
  return `<div class="hulk-spec"><dt>${esc(label)}</dt><dd><span class="value-${esc(tone)}">${esc(value)}</span>${note?`<small>${esc(note)}</small>`:''}</dd></div>`;
@@ -163,7 +164,7 @@ function renderOverview(){
  return `<div class="toolbar"><div><h1>Scraphulk Overview</h1></div>${btn('Open salvage card','scan','','secondary')}</div>
  <article class="hulk-statblock">
  <header class="hulk-statblock-header"><div><h2>${esc(S.team.name)}</h2><p class="muted">Day ${n(S.team.tournament_day)}${S.team.is_prototype?' · Prototype':''}</p></div></header>
- <dl class="hulk-core">${hulkCore('Armor Class',o.ac??'—',o.ac==null?'neutral':'positive')}${hulkCore('Hit Points',o.hp,'positive')}${hulkCore('Movement',o.speed+' ft.',o.speed?'positive':'negative')}</dl>
+ <dl class="hulk-core">${hulkCore('Armor Class',o.ac??'—',o.ac==null?'neutral':'positive')}${hulkCore('Hit Points',o.hp,'positive')}${hulkCore('Movement',o.speed+' ft.',o.speed?'positive':'negative',o.movementEnergy,o.movementBaseEnergy)}</dl>
  <dl class="hulk-specs">
  ${hulkSpec('Chassis Load',o.load+' / '+(o.capacity??'—'),loaded?'negative':'neutral')}
  ${hulkSpec('Total Weight',o.weight,o.weight?'negative':'neutral')}
@@ -252,7 +253,7 @@ function renderDetail(){
  const meta=cardPresentation(item,projects,S.items);
  const title=(meta.upgraded?'Upgraded ':'')+c.name;
  const isModifier=c.kind==='modifier', stats=[salvageStat('Weight',c.weight,meta,['weight'],valuePolarity('weight',c.weight)),salvageStat('HP',`+${c.hp}`,meta,['hp'],valuePolarity('hp',c.hp))];
- if(c.base_energy_cost!=null){const adjusted=energyCost(c.base_energy_cost,o.efficiency);stats.push(salvageStat('Base Energy',c.base_energy_cost,meta,['base_energy_cost'],valuePolarity('base_energy_cost',c.base_energy_cost)),salvageStat('Adjusted Energy',adjusted,meta,[],valuePolarity('adjusted_energy_cost',adjusted)))}
+ if(c.base_energy_cost!=null){const adjusted=energyCost(c.base_energy_cost,o.efficiency);stats.push(salvageStat('Base Energy',c.base_energy_cost,meta,['base_energy_cost'],valuePolarity('base_energy_cost',c.base_energy_cost)),salvageStat(c.category==='movement'?'Solo Energy':'Adjusted Energy',adjusted,meta,[],valuePolarity('adjusted_energy_cost',adjusted)))}
  const tire=flatTireProfile(c);
  const statLabels={weight_capacity:'Capacity',base_ac:'Base AC',torque:'Torque',base_speed_ft:'Base Speed',range_ft:'Range',reach_ft:'Reach',attack_bonus:'Attack',efficiency:'Efficiency',energy_capacity:'Battery Capacity',protected_energy:'Protected Energy',operator_capacity:'Operators',occupant_size:'Occupant size',ac_bonus:'AC Bonus',tire_count:'Tires'};
  for(const [k,v] of Object.entries(s)){
