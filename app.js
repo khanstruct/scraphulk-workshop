@@ -216,7 +216,7 @@ function projectCard(p,canWork){
  const done=p.status==='completed',percent=Math.min(100,Math.floor(100*n(p.progress)/Math.max(1,n(p.required_progress))));
  const material=`<span>Scrap ${n(p.scrap_cost)}</span><span>Oil ${n(p.oil_cost)}</span><span>Crystals ${n(p.crystal_cost)}</span><span>DC ${n(p.dc)}</span>`;
  const changes=(p.effects??[]).map(e=>`<span class="effect-${changePolarity(e)}">${esc(effectText(e))}</span>`).join(' · ');
- const outcomes=[['nat1','Nat 1','Full cost · +0','bad'],['failure','Failure','Half cost · +0','bad'],['success','Success','Full cost · +1','good'],['nat20','Nat 20','Full cost · +2','great']];
+ const outcomes=[['nat1','Nat 1','Full cost · +0 Progress','bad'],['failure','Failure','Half cost · +0 Progress','bad'],['success','Success','Full cost · +1 Progress','good'],['nat20','Nat 20','Full cost · +2 Progress','great']];
  const active=canWork&&!done&&['available','in_progress'].includes(p.status);
  const missing=active?missingWorkMaterials(p,S.team,'success'):[];
  const halfAffordable=active&&missingWorkMaterials(p,S.team,'failure').length===0;
