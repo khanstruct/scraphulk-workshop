@@ -1,4 +1,4 @@
-import {categoryInfo,labelize,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity} from './model.js';
+import {categoryInfo,labelize,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,flatTireProfile,componentTraits,overviewTraits} from './model.js';
 
 const SUPABASE_URL='https://ldvphdtvuwemmnolnsjy.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY='sb_publishable_KX1j-PNq_AylKzphq_YCUQ_uzAHvJMR';
@@ -81,7 +81,7 @@ function resourceBar(){
 function effectiveState(c){return c.state==='attached'?perItem(c.parent_component_id)?.state??'attached':c.state}
 function statSummary(c){
  const s=c.stats;
- if(c.category==='movement')return `Torque ${n(s.torque)} · ${n(s.base_speed_ft)} ft. base`;
+ if(c.category==='movement')return `Torque ${Math.max(0,n(s.torque)-(flatTireProfile(c)?.loss??0))} · ${n(s.base_speed_ft)} ft. base`;
  if(c.category==='structure')return `Capacity ${s.weight_capacity??'—'} · AC ${s.base_ac??'—'}`;
  if(c.subcategory==='engine')return `Efficiency ${s.efficiency??'—'}`;
  if(c.subcategory==='battery')return `${s.energy_capacity??0} Energy capacity`;
@@ -98,11 +98,67 @@ function itemCard(item){
 }
 function listCards(items,empty){return items.length?`<div class="component-grid">${items.map(itemCard).join('')}</div>`:`<div class="empty">${esc(empty)}</div>`}
 const sortItems=items=>[...items].sort((a,b)=>String(a.definition?.category??'').localeCompare(String(b.definition?.category??''))||cName(a).localeCompare(cName(b)));
+function sourceLabels(sources=[]){
+ const counts=new Map();for(const s of sources)counts.set(s.name,(counts.get(s.name)??0)+1);
+ return [...counts].map(([name,count])=>name+(count>1?' ×'+count:'')).join(' · ');
+}
+function tireCheckboxes(c,title=''){
+ const tire=flatTireProfile(c);if(!tire)return '';
+ return `<div class="tire-check-group"><div class="tire-check-head">${title?`<strong>${esc(title)}</strong>`:''}<span class="${tire.flats?'value-negative':'muted'}">${tire.flats} / ${tire.count} flat · −${tire.perTire} Torque each</span></div>
+ <div class="tire-checks">${Array.from({length:tire.count},(_,i)=>i+1).map(index=>`<label class="tire-check${tire.flatSlots.includes(index)?' is-flat':''}"><input type="checkbox" data-flat-tire="${esc(c.id)}" data-tire-index="${index}" aria-label="${esc((title||c.name)+' tire '+index+' flat')}" ${tire.flatSlots.includes(index)?'checked':''}><span>Tire ${index}</span></label>`).join('')}</div></div>`;
+}
+function statBlockTraits(){
+ const traits=overviewTraits(S.items,S.projects);
+ const mounted=mountedComponents(S.items,S.projects);
+ // Include the effects of attached modifiers, and identify the host they affect.
+ for(const c of mounted.filter(x=>x.kind==='modifier')){
+    const host=mounted.find(x=>x.id===c.parent_component_id);
+    const effects=c.modifier_effects??[];
+    if(!host||!effects.length)continue;
+    const polarities=new Set(effects.map(changePolarity));
+    traits.push({name:c.name,description:effects.map(effectText).join(' · ')+' on '+host.name+'.',
+     polarity:polarities.size===1?[...polarities][0]:'neutral',sources:[]});
+ }
+ const tireComponents=mounted.filter(c=>flatTireProfile(c)),tracked=new Set();
+ const tireName=c=>{const peers=tireComponents.filter(x=>x.name===c.name);return c.name+(peers.length>1?' #'+(peers.findIndex(x=>x.id===c.id)+1):'')};
+ const rows=traits.map(t=>{
+   let controls='';
+   if(t.key==='flat_tire'){
+     const sources=tireComponents.filter(c=>t.sources?.some(s=>s.id===c.id));
+     controls=sources.map(c=>{tracked.add(c.id);return tireCheckboxes(c,tireName(c))}).join('');
+   }
+   return `<article class="hulk-trait ${esc(t.polarity)}"><p><strong class="hulk-trait-name">${esc(t.name)}.</strong> ${esc(t.description)}</p>${t.sources?.length&&!controls?`<div class="hulk-trait-source">${esc(sourceLabels(t.sources))}</div>`:''}${controls}</article>`;
+ });
+ const otherTires=tireComponents.filter(c=>!tracked.has(c.id));
+ if(otherTires.length)rows.push(`<article class="hulk-trait"><p><strong class="hulk-trait-name">Tire condition.</strong></p>${otherTires.map(c=>tireCheckboxes(c,tireName(c))).join('')}</article>`);
+ return `<section class="hulk-traits"><h2>Traits</h2><div class="hulk-trait-list">${rows.join('')||'<p class="muted">No active component traits.</p>'}</div></section>`;
+}
+function hulkCore(label,value,tone='neutral'){
+ return `<div class="hulk-core-stat"><dt>${esc(label)}</dt><dd class="value-${esc(tone)}">${esc(value)}</dd></div>`;
+}
+function hulkSpec(label,value,tone='neutral',note=''){
+ return `<div class="hulk-spec"><dt>${esc(label)}</dt><dd><span class="value-${esc(tone)}">${esc(value)}</span>${note?`<small>${esc(note)}</small>`:''}</dd></div>`;
+}
 function renderOverview(){
  const o=computeOverview(S.items,S.projects);
- const installed=sortItems(S.items.filter(c=>c.state==='installed'));return `<div class="toolbar"><div><h1>Scraphulk Overview</h1><p class="muted">${esc(S.team.name)} · Day ${n(S.team.tournament_day)}${S.team.is_prototype?' · Prototype':''}</p></div>${btn('Open salvage card','scan','','secondary')}</div>
- <div class="stats">${stat('HP',o.hp)}${stat('AC',o.ac??'—')}${stat('Movement',o.speed+' ft.',!o.speed)}${stat('Engine Efficiency',o.efficiency)}${stat('Chassis Load',o.load+' / '+(o.capacity??'—'),o.capacity!==null&&o.load>o.capacity)}${stat('Weight / Torque',o.weight+' / '+o.torque,o.weight>o.torque)}${stat('Battery',o.battery+' E')}${stat('Operators',o.operators)}</div>
- ${o.warnings.length?`<div class="warnings"><ul>${o.warnings.map(w=>'<li>'+esc(w)+'</li>').join('')}</ul></div>`:''}${resourceBar()}
+ const installed=sortItems(S.items.filter(c=>c.state==='installed'));
+ const loaded=o.capacity!==null&&o.load>o.capacity,underpowered=o.weight>o.torque;
+ return `<div class="toolbar"><div><h1>Scraphulk Overview</h1></div>${btn('Open salvage card','scan','','secondary')}</div>
+ <article class="hulk-statblock">
+ <header class="hulk-statblock-header"><div><h2>${esc(S.team.name)}</h2><p class="muted">Day ${n(S.team.tournament_day)}${S.team.is_prototype?' · Prototype':''}</p></div></header>
+ <dl class="hulk-core">${hulkCore('Armor Class',o.ac??'—',o.ac==null?'neutral':'positive')}${hulkCore('Hit Points',o.hp,'positive')}${hulkCore('Movement',o.speed+' ft.',o.speed?'positive':'negative')}</dl>
+ <dl class="hulk-specs">
+ ${hulkSpec('Chassis Load',o.load+' / '+(o.capacity??'—'),loaded?'negative':'neutral')}
+ ${hulkSpec('Weight',o.weight,o.weight?'negative':'neutral')}
+ ${hulkSpec('Torque',o.torque,underpowered?'negative':'positive',o.tireLoss?'−'+o.tireLoss+' from flat tires':'')}
+ ${hulkSpec('Engine Efficiency',o.efficiency,o.efficiency?'positive':'neutral')}
+ ${hulkSpec('Battery',o.battery+' E',o.battery?'positive':'neutral')}
+ ${hulkSpec('Capacitor',o.capacitor+' E',o.capacitor?'positive':'neutral')}
+ ${hulkSpec('Operators',o.operators,o.operators?'positive':'neutral')}
+ </dl>
+ ${o.warnings.length?`<div class="warnings"><ul>${o.warnings.map(w=>'<li>'+esc(w)+'</li>').join('')}</ul></div>`:''}
+ ${statBlockTraits()}
+ </article>${resourceBar()}
  <div class="section-head"><h2>Installed components</h2><span class="muted">${installed.length} devices</span></div>${listCards(installed,'Nothing installed. Add a component from the Workshop.')}`;
 }
 function renderInventory(){
@@ -137,7 +193,7 @@ function traitCard(f,notes=[]){
  return `<div class="trait-card ${esc(polarity)}"><span class="trait-mark" aria-label="${esc(labelize(polarity))} trait">${mark}</span><div class="trait-copy"><div class="trait-name">${esc(f.name)}</div><p>${esc(f.description)}</p>${notes.length?`<div class="trait-note">${notes.map(esc).join(' · ')}</div>`:''}</div></div>`;
 }
 function renderTraits(c,meta){
- const current=(c.special_features??[]).map(traitInfo);
+ const current=componentTraits(c);
  const pending=meta.upgrades.flatMap(p=>(p.effects??[]).map(e=>({e,p})));
  const removals=pending.filter(({e})=>e.path==='special_features'&&e.op==='remove_key');
  const addable=pending.filter(({e})=>e.path==='special_features'&&e.op==='append'&&e.value&&typeof e.value==='object');
@@ -150,6 +206,11 @@ function renderTraits(c,meta){
  });
  const additions=addable.filter(({e})=>!current.some(f=>f.key===e.value.key)).map(({e,p})=>traitCard(traitInfo(e.value),['Can be added: '+p.name]));
  return active.length||mods.length||additions.length?`<section class="salvage-traits"><h3>Traits & modifiers</h3><div class="trait-list">${active.join('')}${mods.join('')}${additions.join('')}</div></section>`:'';
+}
+function flatTireTracker(c,item,previews){
+ const tire=flatTireProfile(c);
+ if(!tire||previews||!['installed','workshop'].includes(item.state))return '';
+ return `<section class="tire-tracker"><h3>Flat tires</h3><p class="muted">Check a tire when it goes flat.</p>${tireCheckboxes(c)}</section>`;
 }
 function projectCard(p,canWork){
  const done=p.status==='completed',percent=Math.min(100,Math.floor(100*n(p.progress)/Math.max(1,n(p.required_progress)))),paid=p.resources_paid;
@@ -168,11 +229,12 @@ function renderDetail(){
  const title=(meta.upgraded?'Upgraded ':'')+c.name;
  const isModifier=c.kind==='modifier', stats=[salvageStat('Weight',c.weight,meta,['weight'],valuePolarity('weight',c.weight)),salvageStat('HP',`+${c.hp}`,meta,['hp'],valuePolarity('hp',c.hp))];
  if(c.base_energy_cost!=null){const adjusted=energyCost(c.base_energy_cost,o.efficiency);stats.push(salvageStat('Base Energy',c.base_energy_cost,meta,['base_energy_cost'],valuePolarity('base_energy_cost',c.base_energy_cost)),salvageStat('Adjusted Energy',adjusted,meta,[],valuePolarity('adjusted_energy_cost',adjusted)))}
- const statLabels={weight_capacity:'Capacity',base_ac:'Base AC',torque:'Torque',base_speed_ft:'Base Speed',range_ft:'Range',reach_ft:'Reach',attack_bonus:'Attack',efficiency:'Efficiency',energy_capacity:'Battery Capacity',protected_energy:'Protected Energy',operator_capacity:'Operators',occupant_size:'Occupant size',ac_bonus:'AC Bonus'};
+ const tire=flatTireProfile(c);
+ const statLabels={weight_capacity:'Capacity',base_ac:'Base AC',torque:'Torque',base_speed_ft:'Base Speed',range_ft:'Range',reach_ft:'Reach',attack_bonus:'Attack',efficiency:'Efficiency',energy_capacity:'Battery Capacity',protected_energy:'Protected Energy',operator_capacity:'Operators',occupant_size:'Occupant size',ac_bonus:'AC Bonus',tire_count:'Tires'};
  for(const [k,v] of Object.entries(s)){
-   if(['damage_dice_count','damage_die_sides','damage_bonus','minimum_weight'].includes(k)||v==null||typeof v==='object')continue;
-   const display=k.endsWith('_ft')?v+' ft.':(['attack_bonus','ac_bonus'].includes(k)&&v>=0?'+'+v:typeof v==='string'?labelize(v):v);
-   stats.push(salvageStat(statLabels[k]??labelize(k),display,meta,['stats.'+k],valuePolarity('stats.'+k,v)));
+   if(['damage_dice_count','damage_die_sides','damage_bonus','minimum_weight','flat_tires','flat_tire_slots','flat_tire_torque_loss'].includes(k)||v==null||typeof v==='object')continue;
+   const display=k==='torque'&&tire?.loss?Math.max(0,n(v)-tire.loss)+' / '+v:k.endsWith('_ft')?v+' ft.':(['attack_bonus','ac_bonus'].includes(k)&&v>=0?'+'+v:typeof v==='string'?labelize(v):v);
+   stats.push(salvageStat(k==='torque'&&tire?.loss?'Torque (current / base)':statLabels[k]??labelize(k),display,meta,['stats.'+k],k==='torque'&&tire?.loss?'negative':valuePolarity('stats.'+k,v)));
  }
  if(s.damage_dice_count!=null)stats.push(salvageStat('Damage',damageString(s),meta,['stats.damage_dice_count','stats.damage_die_sides','stats.damage_bonus'],valuePolarity('stats.damage',s.damage_dice_count)));
  const attached=previews?[]:S.items.filter(a=>a.parent_component_id===item.id&&a.state==='attached');
@@ -194,6 +256,7 @@ function renderDetail(){
  <header class="salvage-heading"><h2>${esc(title)}</h2><div class="salvage-state">${esc(meta.location)} <span class="status-dash">–</span> <strong class="condition ${meta.damaged?'damaged':'ready'}">${meta.condition}</strong></div><div class="detail-label">${esc(cat[0]+' · '+labelize(c.subcategory)+(isModifier?' · Modifier':''))}</div></header>
  <div class="detail-info salvage-stats">${stats.join('')}</div>
  ${renderTraits(c,meta)}
+ ${flatTireTracker(c,item,previews)}
  ${attached.length?`<div><h3>Attached modifiers</h3>${attached.map(a=>`<div class="attachment-row"><span>${esc(cName(a))}</span>${btn('View','open',a.id,'ghost small')}</div>`).join('')}</div>`:''}
  ${c.description&&!c.description.startsWith('Prototype')?`<p class="muted salvage-description">${esc(c.description)}</p>`:''}
  ${projects.length?`<div><h3>Repairs & upgrades</h3>${projects.map(p=>projectCard(p,!previews&&item.state==='workshop')).join('')}</div>`:''}
@@ -235,7 +298,21 @@ document.addEventListener('submit',e=>{
  else if(f.id==='attach-form'){e.preventDefault();const device=new FormData(f).get('device'),id=f.dataset.id;perform(async()=>{await rpc('attach_modifier',{p_team:S.member.team_id,p_modifier:id,p_device:device});await refresh();S.selected=device;renderDetail();toast('Modifier attached.')})}
 });
 document.addEventListener('input',e=>{if(e.target.id==='search'){S.search=e.target.value;renderPage()}});
-document.addEventListener('change',e=>{if(e.target.id==='filter'){S.filter=e.target.value;renderPage()}});
+document.addEventListener('change',e=>{
+ if(e.target.id==='filter'){S.filter=e.target.value;renderPage();return}
+ const input=e.target;
+ if(input.matches('[data-flat-tire]')){
+   const flat=input.checked;
+   if(S.busy){input.checked=!flat;return}
+   const id=input.dataset.flatTire,index=Number(input.dataset.tireIndex);
+   document.querySelectorAll('[data-flat-tire]').forEach(x=>x.disabled=true);
+   perform(async()=>{
+     try{await rpc('set_flat_tire',{p_team:S.member.team_id,p_component:id,p_tire:index,p_flat:flat});await refresh();if(dialog.open&&S.selected===id)renderDetail();}
+     catch(err){input.checked=!flat;throw err}
+     finally{document.querySelectorAll('[data-flat-tire]').forEach(x=>x.disabled=false)}
+   });
+ }
+});
 dialog.addEventListener('close',()=>{S.selected=null;S.preview=null;});
 window.addEventListener('focus',()=>{if(S.member)refresh().catch(e=>toast(niceError(e),true))});
 async function start(){

@@ -57,3 +57,60 @@
   .salvage-stats .stat .value{font-size:23px}
   .salvage-actions{padding:12px 14px}
 }
+
+/* A compact, original tabletop-style Scraphulk stat block. */
+.hulk-statblock{border:1px solid #6e7255;border-top:4px solid var(--brass-dark);border-bottom:3px solid var(--brass-dark);border-radius:9px;overflow:hidden;background:linear-gradient(150deg,#303a30 0%,#252d28 55%);box-shadow:var(--shadow);padding:21px 22px}
+.hulk-statblock-header{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:16px}
+.hulk-statblock-header h2{font-family:Georgia,serif;font-size:clamp(26px,4vw,35px);line-height:1.15;color:var(--brass);overflow-wrap:anywhere}
+.hulk-statblock-header .muted{font-size:13px;margin-top:4px}
+.hulk-core{margin:0 0 13px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:#1f2721;border:1px solid #535e50;border-radius:7px;padding:13px 0}
+.hulk-core-stat{text-align:center;padding:1px 6px;min-width:0}
+.hulk-core-stat+.hulk-core-stat{border-left:1px solid #56604f}
+.hulk-core dt{font-size:12px;font-weight:650;color:var(--muted);text-transform:uppercase;line-height:1.2;letter-spacing:.045em}
+.hulk-core dd{font-family:Georgia,serif;font-size:clamp(23px,5vw,34px);font-weight:bold;line-height:1.2;margin:5px 0 0;overflow-wrap:anywhere}
+.hulk-specs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 25px;margin:0}
+.hulk-spec{display:flex;align-items:baseline;justify-content:space-between;gap:9px;padding:9px 1px;border-bottom:1px solid #465247;min-width:0}
+.hulk-spec dt{font-size:14px;font-weight:650;color:var(--muted);line-height:1.2}
+.hulk-spec dd{font-weight:750;font-size:15px;margin:0;line-height:1.2;text-align:right;white-space:normal}
+.hulk-spec dd small{display:block;font-size:11px;color:var(--red);font-weight:500;margin-top:3px}
+.hulk-traits{margin-top:20px}
+.hulk-traits h2{font-family:Georgia,serif;color:var(--brass);font-size:21px;font-weight:700;border-bottom:1px solid #797456;padding-bottom:6px;margin-bottom:10px}
+.hulk-trait-list{display:grid;gap:0}
+.hulk-trait{padding:9px 0;border-bottom:1px solid #414d42}
+.hulk-trait:last-child{border-bottom:0;padding-bottom:1px}
+.hulk-trait p{font-size:15px;line-height:1.5}
+.hulk-trait-name{font-weight:800}
+.hulk-trait.positive .hulk-trait-name{color:var(--green)}
+.hulk-trait.negative .hulk-trait-name{color:var(--red)}
+.hulk-trait-source{color:var(--muted);font-size:12px;line-height:1.35;margin-top:3px}
+.tire-tracker{border:1px solid #7d6550;border-radius:8px;background:#263027;padding:12px}
+.tire-tracker-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.tire-tracker-head h3{margin-bottom:3px}
+.tire-tracker-head .muted{font-size:12px}
+.tire-tracker-head strong{font-size:23px;white-space:nowrap;line-height:1.2;font-family:Georgia,serif}
+.tire-tracker-buttons{display:flex;gap:8px;margin-top:10px}
+.tire-tracker-buttons .btn{flex:1}
+@media(max-width:660px){
+ .hulk-statblock{padding:14px 12px}
+ .hulk-statblock-header{margin-bottom:12px}
+ .hulk-core{padding:10px 0}
+ .hulk-core dt{font-size:10px}
+ .hulk-core dd{font-size:24px}
+ .hulk-specs{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 13px}
+ .hulk-spec{gap:4px;align-items:start;flex-direction:column;padding:7px 0}
+ .hulk-spec dt{font-size:11px}
+ .hulk-spec dd{text-align:left;font-size:15px}
+ .hulk-trait p{font-size:14px}
+}
+
+.tire-check-group{padding:10px 11px;margin-top:8px;border:1px solid #5d6452;border-radius:7px;background:#202923}
+.tire-check-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;flex-wrap:wrap;margin-bottom:8px}
+.tire-check-head strong{font-size:13px}
+.tire-check-head .muted{font-size:12px}
+.tire-checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(94px,1fr));gap:6px}
+.tire-check{min-height:42px;display:flex;align-items:center;justify-content:flex-start;gap:7px;padding:7px 8px;border-radius:5px;border:1px solid #525d51;color:var(--muted);background:#28342a;font-size:13px;font-weight:650;cursor:pointer}
+.tire-check:hover{border-color:var(--brass)}
+.tire-check.is-flat{color:var(--red);border-color:#ad7166;background:#3c2c29}
+.tire-check input[type=checkbox]{flex:0 0 19px;width:19px;height:19px;margin:0;padding:0;accent-color:#e5a69a;cursor:pointer}
+.tire-check input[type=checkbox]:disabled{cursor:wait;opacity:.55}
+@media(max-width:660px){.tire-checks{grid-template-columns:repeat(2,minmax(0,1fr))}}

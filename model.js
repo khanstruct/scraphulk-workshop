@@ -28,17 +28,37 @@ export function effective(item,items,projectList,includeModifiers=true){
   if(result.base_energy_cost!=null)result.base_energy_cost=Math.max(1,Number(result.base_energy_cost)||1);
   return result;
 }
-export function computeOverview(items,projects){
+export function mountedComponents(items,projects){
   const effectiveItems=items.map(i=>effective(i,items,projects));
   const byId=new Map(effectiveItems.map(x=>[x.id,x]));
-  const installed=effectiveItems.filter(x=>x.state==='installed'||(x.state==='attached'&&byId.get(x.parent_component_id)?.state==='installed'));
+  return effectiveItems.filter(x=>x.state==='installed'||(x.state==='attached'&&byId.get(x.parent_component_id)?.state==='installed'));
+}
+export function flatTireProfile(component){
+  if(component.subcategory!=='wheels'||component.kind==='modifier')return null;
+  const s=component.stats??{};
+  const count=Math.max(0,Math.floor(Number(s.tire_count)||0));
+  if(!count)return null;
+  // A checkbox represents one distinct tire; older count-only records remain valid.
+  const flatSlots=Array.isArray(s.flat_tire_slots)
+    ? [...new Set(s.flat_tire_slots.map(Number).filter(x=>Number.isInteger(x)&&x>=1&&x<=count))].sort((a,b)=>a-b)
+    : Array.from({length:Math.min(count,Math.max(0,Math.floor(Number(s.flat_tires)||0)))},(_,i)=>i+1);
+  const flats=flatSlots.length;
+  const torque=Math.max(0,Number(s.torque)||0);
+  const perTire=s.flat_tire_torque_loss!=null?Math.max(0,Math.floor(Number(s.flat_tire_torque_loss)||0)):Math.floor(torque/count);
+  return {count,flats,flatSlots,perTire,loss:flats*perTire};
+}
+export function computeOverview(items,projects){
+  const installed=mountedComponents(items,projects);
+  const byId=new Map(installed.map(x=>[x.id,x]));
   const devices=installed.filter(x=>x.kind!=='modifier');
   const chassis=devices.find(x=>x.category==='structure'&&x.subcategory==='chassis');
   const engine=devices.find(x=>x.category==='power'&&x.subcategory==='engine');
   const movement=devices.filter(x=>x.category==='movement');
   const load=installed.reduce((sum,x)=>sum+((x.id===chassis?.id||x.category==='movement'||(x.kind==='modifier'&&byId.get(x.parent_component_id)?.category==='movement'))?0:x.weight),0);
   const weight=installed.reduce((s,x)=>s+x.weight,0);
-  const torque=movement.map(x=>Number(x.stats.torque)||0).sort((a,b)=>b-a).reduce((s,t,i)=>s+Math.max(0,t-5*i),0);
+  const nominalTorque=movement.map(x=>Number(x.stats.torque)||0).sort((a,b)=>b-a).reduce((s,t,i)=>s+Math.max(0,t-5*i),0);
+  const tireLoss=movement.reduce((sum,x)=>sum+(flatTireProfile(x)?.loss??0),0);
+  const torque=Math.max(0,nominalTorque-tireLoss);
   const capacity=chassis?.stats.weight_capacity??null;
   const baseSpeed=movement.length?Math.min(...movement.map(x=>Number(x.stats.base_speed_ft)||0)):0;
   const valid=Boolean(chassis&&engine&&movement.length&&torque>=weight&&capacity!==null&&load<=capacity);
@@ -52,7 +72,7 @@ export function computeOverview(items,projects){
   const hp=installed.reduce((s,x)=>s+x.hp,0);
   const ac=chassis?(Number(chassis.stats.base_ac)||0)+installed.reduce((s,x)=>s+(Number(x.stats.ac_bonus)||0),0):null;
   const sum=(key,sub)=>devices.filter(x=>x.subcategory===sub).reduce((s,x)=>s+(Number(x.stats[key])||0),0);
-  return {hp,ac,capacity,load,weight,torque,speed:valid?baseSpeed+Math.floor((torque-weight)/5)*5:0,efficiency:Number(engine?.stats.efficiency)||0,
+  return {hp,ac,capacity,load,weight,torque,nominalTorque,tireLoss,speed:valid?baseSpeed+Math.floor((torque-weight)/5)*5:0,efficiency:Number(engine?.stats.efficiency)||0,
     battery:sum('energy_capacity','battery'),capacitor:sum('protected_energy','capacitor'),operators:sum('operator_capacity','operator_station'),warnings};
 }
 export function energyCost(base,efficiency){return base==null?null:Math.max(1,base-efficiency)}
@@ -66,7 +86,7 @@ export function compatibility(mod,device){
 export function cardPresentation(item,projects,items=[]){
   const p=(projects??[]).filter(x=>x.component_id===item.id);
   const open=p.filter(x=>['available','in_progress'].includes(x.status));
-  const damaged=item.is_functional===false||open.some(x=>x.action_type==='repair');
+  const damaged=item.is_functional===false||open.some(x=>x.action_type==='repair')||Number(item.stats_overrides?.flat_tires)>0;
   const upgraded=p.some(x=>x.action_type==='upgrade'&&x.status==='completed');
   const state=item.state==='attached'?(items.find(x=>x.id===item.parent_component_id)?.state??'attached'):item.state;
   const location=({unclaimed:'Discover',storage:'In Storage',workshop:'In Workshop',installed:'Mounted',attached:'Mounted'})[state]??labelize(state);
@@ -90,6 +110,31 @@ export function traitInfo(feature){
   const polarity=['positive','negative','neutral'].includes(feature?.polarity)?feature.polarity:known?.[1]??'neutral';
   return {key,name:feature?.name??feature?.label??known?.[0]??(labelize(key)||'Trait'),
     description:feature?.description??'',polarity};
+}
+// Trait text is evaluated from current component values, not from stale card text.
+export function componentTraits(component){
+  const tire=flatTireProfile(component);
+  const traits=(component.special_features??[]).map(traitInfo).map(f=>{
+    if(f.key==='flat_tire'&&tire){
+      return {...f,description:f.description+' Each flat tire reduces Torque by '+tire.perTire+'.'};
+    }
+    return f;
+  });
+  if(tire?.flats>0)traits.push({key:'flat_tire_condition',name:'Flat Tire',polarity:'negative',
+    description:`${tire.flats} of ${tire.count} tires flat. −${tire.loss} Torque (${tire.perTire} per flat tire).`});
+  return traits;
+}
+export function overviewTraits(items,projects){
+  const mounted=mountedComponents(items,projects);
+  const grouped=new Map();
+  for(const component of mounted){
+    for(const trait of componentTraits(component)){
+      const key=JSON.stringify([trait.key,trait.name,trait.description,trait.polarity]);
+      if(!grouped.has(key))grouped.set(key,{...trait,sources:[]});
+      grouped.get(key).sources.push({id:component.id,name:component.name});
+    }
+  }
+  return [...grouped.values()].sort((a,b)=>a.name.localeCompare(b.name));
 }
 // A positive cost is a burden; a positive capability is a benefit.
 const burdens=new Set(['weight','base_energy_cost','adjusted_energy_cost','stats.energy_cost','stats.transport_weight','stats.transport_weight_bonus']);
