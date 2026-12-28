@@ -114,3 +114,15 @@
 .tire-check input[type=checkbox]{flex:0 0 19px;width:19px;height:19px;margin:0;padding:0;accent-color:#e5a69a;cursor:pointer}
 .tire-check input[type=checkbox]:disabled{cursor:wait;opacity:.55}
 @media(max-width:660px){.tire-checks{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Four physical-roll outcomes: use large tap targets on narrow phone screens. */
+.costs .cost-label{background:none;padding-left:0;font-weight:700;color:var(--brass)}
+.work-results{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:10px}
+.work-result{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:58px;border:1px solid #697369;border-radius:7px;background:#303b33;color:var(--ink);padding:7px 4px;text-align:center}
+.work-result strong{font-size:15px;line-height:1.1}
+.work-result small{font-size:11px;line-height:1.15;color:var(--muted)}
+.work-result.bad{border-color:#986157;background:#49322e;color:#ffcebf}
+.work-result.good{border-color:#628568;background:#2b4131;color:var(--green)}
+.work-result.great{border-color:var(--brass);background:#42422c;color:var(--brass)}
+.work-result:hover:not(:disabled){filter:brightness(1.15)}
+@media(max-width:660px){.work-results{grid-template-columns:repeat(2,minmax(0,1fr))}.work-result{min-height:55px}}

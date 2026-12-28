@@ -102,7 +102,7 @@ export const featureInfo={
   ignore_difficult_terrain:['Terrain Adaptation','positive'],
   unstable_firing:['Unstable Firing','negative'],
   flat_tire:['Flat Tires','negative'],
-  convert_two_to_one:['Die Conversion','positive']
+  convert_two_to_one:["Fortune's Favor",'positive']
 };
 export function traitInfo(feature){
   const key=String(feature?.key??'');

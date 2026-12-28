@@ -213,11 +213,12 @@ function flatTireTracker(c,item,previews){
  return `<section class="tire-tracker"><h3>Flat tires</h3><p class="muted">Check a tire when it goes flat.</p>${tireCheckboxes(c)}</section>`;
 }
 function projectCard(p,canWork){
- const done=p.status==='completed',percent=Math.min(100,Math.floor(100*n(p.progress)/Math.max(1,n(p.required_progress)))),paid=p.resources_paid;
+ const done=p.status==='completed',percent=Math.min(100,Math.floor(100*n(p.progress)/Math.max(1,n(p.required_progress))));
  const material=`<span>Scrap ${n(p.scrap_cost)}</span><span>Oil ${n(p.oil_cost)}</span><span>Crystals ${n(p.crystal_cost)}</span><span>DC ${n(p.dc)}</span>`;
  const changes=(p.effects??[]).map(e=>`<span class="effect-${changePolarity(e)}">${esc(effectText(e))}</span>`).join(' · ');
- return `<article class="project ${done?'is-complete':''}"><div class="project-head"><h3>${esc(p.name)}</h3><span class="badge ${done?'complete':p.action_type==='repair'?'damage':''}">${done?'Complete':labelize(p.action_type)}</span></div><p class="muted small">${changes||esc(p.description)}</p><div class="costs">${material}${paid?'<span>Materials paid</span>':''}</div><div class="progressbar"><span style="width:${percent}%"></span></div><div class="status-line"><span>${n(p.progress)} / ${n(p.required_progress)} Progress</span></div>
- ${canWork&&!done&&['available','in_progress'].includes(p.status)?`<form class="work-form" data-project="${esc(p.id)}"><input type="number" required min="-20" max="100" inputmode="numeric" placeholder="Physical check total" aria-label="Total of physical construction check"><button class="btn small" type="submit">Record work</button></form>`:''}</article>`
+ const outcomes=[['nat1','Nat 1','Full cost · +0','bad'],['failure','Failure','Half cost · +0','bad'],['success','Success','Full cost · +1','good'],['nat20','Nat 20','Full cost · +2','great']];
+ const controls=canWork&&!done&&['available','in_progress'].includes(p.status)?`<div class="work-results" role="group" aria-label="Construction check result">${outcomes.map(([key,label,hint,style])=>`<button type="button" class="work-result ${style}" data-action="record-result" data-id="${esc(p.id)}" data-outcome="${key}" aria-label="${label}"><strong>${label}</strong><small>${hint}</small></button>`).join('')}</div>`:'';
+ return `<article class="project ${done?'is-complete':''}"><div class="project-head"><h3>${esc(p.name)}</h3><span class="badge ${done?'complete':p.action_type==='repair'?'damage':''}">${done?'Complete':labelize(p.action_type)}</span></div><p class="muted small">${changes||esc(p.description)}</p><div class="costs"><span class="cost-label">Per attempt</span>${material}</div><div class="progressbar"><span style="width:${percent}%"></span></div><div class="status-line"><span>${Math.min(n(p.progress),n(p.required_progress))} / ${n(p.required_progress)} Progress</span></div>${controls}</article>`
 }
 function renderDetail(){
  const item=S.preview?.component??perItem(S.selected);if(!item){dialog.close();return}
@@ -260,7 +261,7 @@ function renderDetail(){
  ${attached.length?`<div><h3>Attached modifiers</h3>${attached.map(a=>`<div class="attachment-row"><span>${esc(cName(a))}</span>${btn('View','open',a.id,'ghost small')}</div>`).join('')}</div>`:''}
  ${c.description&&!c.description.startsWith('Prototype')?`<p class="muted salvage-description">${esc(c.description)}</p>`:''}
  ${projects.length?`<div><h3>Repairs & upgrades</h3>${projects.map(p=>projectCard(p,!previews&&item.state==='workshop')).join('')}</div>`:''}
- ${item.state==='workshop'&&projects.some(p=>!p.resources_paid&&p.status==='available')?'<p class="footer-note">Starting a project spends its listed materials on the first recorded check.</p>':''}
+ ${item.state==='workshop'&&projects.some(p=>['available','in_progress'].includes(p.status))?'<p class="footer-note">Roll your construction check at the table, then select its result. Each attempt spends the listed materials (Failure spends half of each, rounded down).</p>':''}
  </div><div class="salvage-actions${previews&&item.state==='unclaimed'?' discover-actions':''} actions">${actions}</div></div>`;
  if(!dialog.open)dialog.showModal();
 }
@@ -289,12 +290,25 @@ document.addEventListener('click',e=>{
  const b=e.target.closest('[data-action]');if(!b)return;const {action,id,destination}=b.dataset;
  if(action==='open'){openItem(id);return}if(action==='close'){dialog.close();return}if(action==='scan'){scanDialog();return}
  if(action==='claim')perform(async()=>{const item=await rpc('claim_card',{p_team:S.member.team_id,p_card:id});S.card='';clearUrl('card');S.preview=null;S.selected=item;S.tab='storage';await refresh();renderDetail();toast('Component added to Storage.')});
+ if(action==='record-result'){
+   if(S.busy)return;
+   const outcome=b.dataset.outcome;
+   document.querySelectorAll('[data-action="record-result"]').forEach(x=>x.disabled=true);
+   perform(async()=>{
+     try{
+       const r=await rpc('record_work_result',{p_team:S.member.team_id,p_project:id,p_outcome:outcome});
+       await refresh();if(dialog.open&&!S.preview)renderDetail();
+       const spent=[['Scrap',r.scrap_spent],['Oil',r.oil_spent],['Crystals',r.crystals_spent]].filter(([,v])=>v>0).map(([name,v])=>v+' '+name).join(', ');
+       toast((r.completed?'Project completed!':`+${r.gained} Progress (${r.progress}/${r.required}).`)+(spent?' Spent '+spent+'.':' No materials spent.'));
+     }finally{document.querySelectorAll('[data-action="record-result"]').forEach(x=>x.disabled=false)}
+   });return;
+ }
  if(action==='move')perform(async()=>{await rpc('move_component',{p_team:S.member.team_id,p_component:id,p_destination:destination});await refresh();renderDetail();toast('Moved to '+labelize(destination)+'.')});
 });
 document.addEventListener('submit',e=>{
  const f=e.target;if(f.id==='join-form'){e.preventDefault();const submit=f.querySelector('button');submit.disabled=true;perform(async()=>{try{await join(f)}catch(x){showJoin(niceError(x));throw x}finally{submit.disabled=false}})}
  else if(f.id==='scan-form'){e.preventDefault();const value=new FormData(f).get('card');perform(()=>openCard(value))}
- else if(f.classList.contains('work-form')){e.preventDefault();const check=Number(f.querySelector('input').value),id=f.dataset.project;perform(async()=>{const r=await rpc('record_work',{p_team:S.member.team_id,p_project:id,p_check:check});await refresh();renderDetail();toast(r.completed?'Project completed!':`+${r.gained} Progress recorded (${r.progress}/${r.required}).`)})}
+
  else if(f.id==='attach-form'){e.preventDefault();const device=new FormData(f).get('device'),id=f.dataset.id;perform(async()=>{await rpc('attach_modifier',{p_team:S.member.team_id,p_modifier:id,p_device:device});await refresh();S.selected=device;renderDetail();toast('Modifier attached.')})}
 });
 document.addEventListener('input',e=>{if(e.target.id==='search'){S.search=e.target.value;renderPage()}});
