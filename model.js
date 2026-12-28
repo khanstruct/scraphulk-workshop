@@ -56,7 +56,7 @@ export function computeOverview(items,projects){
   const movement=devices.filter(x=>x.category==='movement');
   const load=installed.reduce((sum,x)=>sum+((x.id===chassis?.id||x.category==='movement'||(x.kind==='modifier'&&byId.get(x.parent_component_id)?.category==='movement'))?0:x.weight),0);
   const weight=installed.reduce((s,x)=>s+x.weight,0);
-  const nominalTorque=movement.reduce((sum,x)=>sum+Math.max(0,Number(x.stats.torque)||0),0);
+  const nominalTorque=movement.map(x=>Number(x.stats.torque)||0).sort((a,b)=>b-a).reduce((sum,torque,index)=>sum+Math.max(0,torque-2*index),0);
   const efficiency=Number(engine?.stats.efficiency)||0;
   const movementCosts=movement.map(x=>Number(x.base_energy_cost)).sort((a,b)=>b-a);
   const movementBaseEnergy=movementCosts.length&&movementCosts.every(cost=>Number.isFinite(cost)&&cost>0)
