@@ -1,4 +1,4 @@
-import {categoryInfo,labelize,effective,computeOverview,energyCost,compatibility} from './model.js';
+import {categoryInfo,labelize,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity} from './model.js';
 
 const SUPABASE_URL='https://ldvphdtvuwemmnolnsjy.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY='sb_publishable_KX1j-PNq_AylKzphq_YCUQ_uzAHvJMR';
@@ -93,8 +93,8 @@ function statSummary(c){
 }
 function itemCard(item){
  const c=effectiveItem(item),cat=categoryInfo[c.category]??['Component','◇'],image=c.image_url?getImage(c.image_url):null;
- const sub=labelize(c.subcategory),mod=c.kind==='modifier'?' · Modifier':'',count=S.items.filter(x=>x.parent_component_id===item.id).length;
- return `<button type="button" class="component-card category-${esc(c.category)}" data-action="open" data-id="${esc(item.id)}"><span class="thumb">${image?`<img src="${esc(image)}" alt="">`:esc(cat[1])}</span><span><span class="name">${esc(c.name)}</span><br><span class="kind">${esc(sub+mod)}${count?' · '+count+' attached':''}</span><br><span class="meta">${esc(statSummary(c))}</span></span><span class="arrow" aria-hidden="true">›</span></button>`
+ const sub=labelize(c.subcategory),mod=c.kind==='modifier'?' · Modifier':'',count=S.items.filter(x=>x.parent_component_id===item.id).length,meta=cardPresentation(item,S.projects,S.items);
+ return `<button type="button" class="component-card category-${esc(c.category)}" data-action="open" data-id="${esc(item.id)}"><span class="thumb">${image?`<img src="${esc(image)}" alt="">`:esc(cat[1])}</span><span><span class="name">${esc((meta.upgraded?'Upgraded ':'')+c.name)}</span><br><span class="kind">${esc(sub+mod)}${count?' · '+count+' attached':''}</span><br><span class="meta">${esc(statSummary(c))} · <span class="condition ${meta.damaged?'damaged':'ready'}">${meta.condition}</span></span></span><span class="arrow" aria-hidden="true">›</span></button>`
 }
 function listCards(items,empty){return items.length?`<div class="component-grid">${items.map(itemCard).join('')}</div>`:`<div class="empty">${esc(empty)}</div>`}
 const sortItems=items=>[...items].sort((a,b)=>String(a.definition?.category??'').localeCompare(String(b.definition?.category??''))||cName(a).localeCompare(cName(b)));
@@ -121,14 +121,41 @@ function damageString(s){if(s.damage_dice_count==null||s.damage_die_sides==null)
 function effectText(e){
  const labels={'stats.attack_bonus':'Attack','stats.range_ft':'Range','stats.damage_dice_count':'Damage dice','stats.base_speed_ft':'Base Speed','stats.torque':'Torque','stats.weight_capacity':'Weight Capacity','stats.base_ac':'AC','stats.ac_bonus':'AC','stats.energy_capacity':'Battery Capacity','stats.operator_capacity':'Operator Capacity','stats.occupant_size':'Occupant size','stats.protected_energy':'Protected Energy','base_energy_cost':'Base Energy Cost','weight':'Weight','hp':'HP','special_features':'Feature'};
  const label=labels[e.path]??labelize(String(e.path??'').replace(/^stats\./,''));
- if(e.op==='remove_key')return 'Remove '+labelize(e.value);
- if(e.op==='add')return (n(e.value)>=0?'+':'')+e.value+' '+label;
+ if(e.op==='remove_key')return 'Remove '+traitInfo({key:e.value}).name;
+ if(e.op==='append'&&e.path==='special_features')return 'Add '+traitInfo(e.value).name;
+ if(e.op==='add')return (n(e.value)>=0?'+':'')+e.value+(e.path?.endsWith('_ft')?' ft.':'')+' '+label;
  if(e.op==='set')return label+': '+labelize(e.value);return label;
+}
+function salvageStat(label,value,meta,paths=[],tone='neutral'){
+ const changes=statChanges(meta,paths);
+ const upgrades=changes.upgrade.map(x=>x.name).join(', '),repairs=changes.repair.map(x=>x.name).join(', ');
+ return `<div class="stat salvage-stat${upgrades?' upgradeable':''}"><div class="label">${esc(label)}</div><div class="value value-${esc(tone)}">${esc(value??'—')}</div>${upgrades||repairs?`<div class="stat-markers">${upgrades?`<span class="stat-upgrade" title="${esc(upgrades)}">↑ Upgradeable</span>`:''}${repairs?`<span class="stat-repair" title="${esc(repairs)}">Repairable</span>`:''}</div>`:''}</div>`;
+}
+function traitCard(f,notes=[]){
+ const polarity=f.polarity??'neutral';
+ const mark=polarity==='positive'?'+':polarity==='negative'?'−':'•';
+ return `<div class="trait-card ${esc(polarity)}"><span class="trait-mark" aria-label="${esc(labelize(polarity))} trait">${mark}</span><div class="trait-copy"><div class="trait-name">${esc(f.name)}</div><p>${esc(f.description)}</p>${notes.length?`<div class="trait-note">${notes.map(esc).join(' · ')}</div>`:''}</div></div>`;
+}
+function renderTraits(c,meta){
+ const current=(c.special_features??[]).map(traitInfo);
+ const pending=meta.upgrades.flatMap(p=>(p.effects??[]).map(e=>({e,p})));
+ const removals=pending.filter(({e})=>e.path==='special_features'&&e.op==='remove_key');
+ const addable=pending.filter(({e})=>e.path==='special_features'&&e.op==='append'&&e.value&&typeof e.value==='object');
+ const active=current.map(f=>traitCard(f,removals.filter(({e})=>e.value===f.key).map(({p})=>'Can be removed: '+p.name)));
+ // A modifier applies these effects to its compatible host, not to itself.
+ const mods=(c.modifier_effects??[]).map(e=>{
+   const path=String(e.path??'');
+   const polarity=changePolarity(e);
+   return traitCard({name:labelize(path.replace(/^stats\./,'').replace(/_ft$/,''))+' Modifier',description:effectText(e)+' when attached to a compatible component.',polarity});
+ });
+ const additions=addable.filter(({e})=>!current.some(f=>f.key===e.value.key)).map(({e,p})=>traitCard(traitInfo(e.value),['Can be added: '+p.name]));
+ return active.length||mods.length||additions.length?`<section class="salvage-traits"><h3>Traits & modifiers</h3><div class="trait-list">${active.join('')}${mods.join('')}${additions.join('')}</div></section>`:'';
 }
 function projectCard(p,canWork){
  const done=p.status==='completed',percent=Math.min(100,Math.floor(100*n(p.progress)/Math.max(1,n(p.required_progress)))),paid=p.resources_paid;
  const material=`<span>Scrap ${n(p.scrap_cost)}</span><span>Oil ${n(p.oil_cost)}</span><span>Crystals ${n(p.crystal_cost)}</span><span>DC ${n(p.dc)}</span>`;
- return `<article class="project ${done?'is-complete':''}"><div class="project-head"><h3>${esc(p.name)}</h3><span class="badge ${done?'complete':p.action_type==='repair'?'damage':''}">${done?'Complete':labelize(p.action_type)}</span></div><p class="muted small">${esc((p.effects??[]).map(effectText).join(' · ')||p.description)}</p><div class="costs">${material}${paid?'<span>Materials paid</span>':''}</div><div class="progressbar"><span style="width:${percent}%"></span></div><div class="status-line"><span>${n(p.progress)} / ${n(p.required_progress)} Progress</span></div>
+ const changes=(p.effects??[]).map(e=>`<span class="effect-${changePolarity(e)}">${esc(effectText(e))}</span>`).join(' · ');
+ return `<article class="project ${done?'is-complete':''}"><div class="project-head"><h3>${esc(p.name)}</h3><span class="badge ${done?'complete':p.action_type==='repair'?'damage':''}">${done?'Complete':labelize(p.action_type)}</span></div><p class="muted small">${changes||esc(p.description)}</p><div class="costs">${material}${paid?'<span>Materials paid</span>':''}</div><div class="progressbar"><span style="width:${percent}%"></span></div><div class="status-line"><span>${n(p.progress)} / ${n(p.required_progress)} Progress</span></div>
  ${canWork&&!done&&['available','in_progress'].includes(p.status)?`<form class="work-form" data-project="${esc(p.id)}"><input type="number" required min="-20" max="100" inputmode="numeric" placeholder="Physical check total" aria-label="Total of physical construction check"><button class="btn small" type="submit">Record work</button></form>`:''}</article>`
 }
 function renderDetail(){
@@ -137,15 +164,17 @@ function renderDetail(){
  const temp=previews?{...item,definition:S.preview.definition}:item;
  const c=effective(temp,previews?[temp]:S.items,previews?projects:S.projects);
  const o=computeOverview(S.items,S.projects),s=c.stats,cat=categoryInfo[c.category]??['Component','◇'];const image=c.image_url?getImage(c.image_url):null;
- const installed=effectiveState(item)==='installed', isModifier=c.kind==='modifier', stats=[stat('Weight',c.weight),stat('HP',c.hp)];
- if(c.base_energy_cost!=null){stats.push(stat('Base Energy',c.base_energy_cost),stat('Adjusted Energy',energyCost(c.base_energy_cost,o.efficiency)))}
+ const meta=cardPresentation(item,projects,S.items);
+ const title=(meta.upgraded?'Upgraded ':'')+c.name;
+ const isModifier=c.kind==='modifier', stats=[salvageStat('Weight',c.weight,meta,['weight'],valuePolarity('weight',c.weight)),salvageStat('HP',`+${c.hp}`,meta,['hp'],valuePolarity('hp',c.hp))];
+ if(c.base_energy_cost!=null){const adjusted=energyCost(c.base_energy_cost,o.efficiency);stats.push(salvageStat('Base Energy',c.base_energy_cost,meta,['base_energy_cost'],valuePolarity('base_energy_cost',c.base_energy_cost)),salvageStat('Adjusted Energy',adjusted,meta,[],valuePolarity('adjusted_energy_cost',adjusted)))}
  const statLabels={weight_capacity:'Capacity',base_ac:'Base AC',torque:'Torque',base_speed_ft:'Base Speed',range_ft:'Range',reach_ft:'Reach',attack_bonus:'Attack',efficiency:'Efficiency',energy_capacity:'Battery Capacity',protected_energy:'Protected Energy',operator_capacity:'Operators',occupant_size:'Occupant size',ac_bonus:'AC Bonus'};
  for(const [k,v] of Object.entries(s)){
    if(['damage_dice_count','damage_die_sides','damage_bonus','minimum_weight'].includes(k)||v==null||typeof v==='object')continue;
    const display=k.endsWith('_ft')?v+' ft.':(['attack_bonus','ac_bonus'].includes(k)&&v>=0?'+'+v:typeof v==='string'?labelize(v):v);
-   stats.push(stat(statLabels[k]??labelize(k),display));
+   stats.push(salvageStat(statLabels[k]??labelize(k),display,meta,['stats.'+k],valuePolarity('stats.'+k,v)));
  }
- if(s.damage_dice_count!=null)stats.push(stat('Damage',damageString(s)));
+ if(s.damage_dice_count!=null)stats.push(salvageStat('Damage',damageString(s),meta,['stats.damage_dice_count','stats.damage_die_sides','stats.damage_bonus'],valuePolarity('stats.damage',s.damage_dice_count)));
  const attached=previews?[]:S.items.filter(a=>a.parent_component_id===item.id&&a.state==='attached');
  let actions='';
  if(previews)actions=item.state==='unclaimed'?btn('Send to Storage','claim',item.card_token,'', 'style="flex:1"'):`<span class="badge complete">Already claimed · ${esc(labelize(item.state))}</span>`;
@@ -159,21 +188,30 @@ function renderDetail(){
   }else actions=btn('Install on Scraphulk','move',item.id,'','data-destination="installed"'+(!item.is_functional?' disabled':''));
   actions+=btn('Return to Storage','move',item.id,'secondary','data-destination="storage"');
  }
- const desc=[...(c.special_features??[]).map(f=>f.description??f.key),...(c.modifier_effects??[]).map(effectText)];
- dc.innerHTML=`<div class="detail-header"><div><div class="detail-label">${esc(cat[0]+' · '+labelize(c.subcategory))}</div><h2>${esc(c.name)}</h2></div><button class="close" data-action="close" aria-label="Close">×</button></div>
- <div class="detail-body category-${esc(c.category)}">${image?`<img class="hero-image" src="${esc(image)}" alt="${esc(c.name)}">`:''}
- <p class="muted">${esc(c.description??'')}</p><div class="detail-info">${stats.join('')}</div>
- ${desc.length?`<div><h3>Features</h3><ul class="features">${desc.map(x=>'<li>'+esc(x)+'</li>').join('')}</ul></div>`:''}
+ dc.innerHTML=`<div class="salvage-card category-${esc(c.category)}"><div class="salvage-close-wrap"><button class="close salvage-close" data-action="close" aria-label="Close">×</button></div>
+ <div class="salvage-hero">${image?`<img src="${esc(image)}" alt="${esc(c.name)}">`:`<div class="salvage-art-pending"><span aria-hidden="true">${esc(cat[1])}</span><small>Artwork pending</small></div>`}</div>
+ <div class="detail-body salvage-body">
+ <header class="salvage-heading"><h2>${esc(title)}</h2><div class="salvage-state">${esc(meta.location)} <span class="status-dash">–</span> <strong class="condition ${meta.damaged?'damaged':'ready'}">${meta.condition}</strong></div><div class="detail-label">${esc(cat[0]+' · '+labelize(c.subcategory)+(isModifier?' · Modifier':''))}</div></header>
+ <div class="detail-info salvage-stats">${stats.join('')}</div>
+ ${renderTraits(c,meta)}
  ${attached.length?`<div><h3>Attached modifiers</h3>${attached.map(a=>`<div class="attachment-row"><span>${esc(cName(a))}</span>${btn('View','open',a.id,'ghost small')}</div>`).join('')}</div>`:''}
+ ${c.description&&!c.description.startsWith('Prototype')?`<p class="muted salvage-description">${esc(c.description)}</p>`:''}
  ${projects.length?`<div><h3>Repairs & upgrades</h3>${projects.map(p=>projectCard(p,!previews&&item.state==='workshop')).join('')}</div>`:''}
  ${item.state==='workshop'&&projects.some(p=>!p.resources_paid&&p.status==='available')?'<p class="footer-note">Starting a project spends its listed materials on the first recorded check.</p>':''}
- <div class="actions">${actions}</div></div>`;
+ </div><div class="salvage-actions${previews&&item.state==='unclaimed'?' discover-actions':''} actions">${actions}</div></div>`;
  if(!dialog.open)dialog.showModal();
 }
-function openItem(id){S.preview=null;S.selected=id;renderDetail()}
+function openItem(id){S.preview=null;S.selected=id;renderDetail();dialog.scrollTop=0}
 async function openCard(raw){
  const code=parseCode(String(raw).trim(),'card');if(!code)throw new Error('Enter a valid card code or scan the printed QR code.');
- S.card=code;S.selected=null;S.preview=await rpc('preview_card',{p_team:S.member.team_id,p_card:code});renderDetail()
+ S.card=code;S.selected=null;S.preview=await rpc('preview_card',{p_team:S.member.team_id,p_card:code});
+ // The same physical QR opens the live component once it is claimed.
+ if(S.preview.component?.state!=='unclaimed'&&S.preview.component?.team_id===S.member.team_id){
+   const id=S.preview.component.id;
+   await refresh(false);
+   if(perItem(id)){openItem(id);return}
+ }
+ renderDetail();dialog.scrollTop=0
 }
 function scanDialog(){
  S.preview=null;S.selected=null;dc.innerHTML=`<div class="detail-header"><h2>Open salvage card</h2><button class="close" data-action="close" aria-label="Close">×</button></div><div class="detail-body"><p class="muted">Scan the printed QR code with your phone camera or paste the card link here.</p><form class="scan-form" id="scan-form"><input name="card" required placeholder="Card URL or code" aria-label="Card URL or code"><button type="submit" class="btn">View Component</button></form></div>`;if(!dialog.open)dialog.showModal();

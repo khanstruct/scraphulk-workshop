@@ -61,3 +61,53 @@ export function compatibility(mod,device){
   const c=mod.compatibility??{};
   return !Object.keys(c).length||c.categories?.includes(device.category)||c.subcategories?.includes(device.subcategory);
 }
+// Presentation is derived from the same construction records that change stats.
+// Repairs never count as upgrades, and a negative trait does not imply damage.
+export function cardPresentation(item,projects,items=[]){
+  const p=(projects??[]).filter(x=>x.component_id===item.id);
+  const open=p.filter(x=>['available','in_progress'].includes(x.status));
+  const damaged=item.is_functional===false||open.some(x=>x.action_type==='repair');
+  const upgraded=p.some(x=>x.action_type==='upgrade'&&x.status==='completed');
+  const state=item.state==='attached'?(items.find(x=>x.id===item.parent_component_id)?.state??'attached'):item.state;
+  const location=({unclaimed:'Discover',storage:'In Storage',workshop:'In Workshop',installed:'Mounted',attached:'Mounted'})[state]??labelize(state);
+  return {damaged,upgraded,location,condition:damaged?'Damaged':'Ready',
+    upgrades:open.filter(x=>x.action_type==='upgrade'),repairs:open.filter(x=>x.action_type==='repair')};
+}
+export function statChanges(meta,paths){
+  const matches=p=>(p.effects??[]).some(e=>paths.includes(e.path));
+  return {upgrade:meta.upgrades.filter(matches),repair:meta.repairs.filter(matches)};
+}
+export const featureInfo={
+  battery:['Energy Storage','positive'],
+  ignore_difficult_terrain:['Terrain Adaptation','positive'],
+  unstable_firing:['Unstable Firing','negative'],
+  flat_tire:['Flat Tires','negative'],
+  convert_two_to_one:['Die Conversion','positive']
+};
+export function traitInfo(feature){
+  const key=String(feature?.key??'');
+  const known=featureInfo[key];
+  const polarity=['positive','negative','neutral'].includes(feature?.polarity)?feature.polarity:known?.[1]??'neutral';
+  return {key,name:feature?.name??feature?.label??known?.[0]??(labelize(key)||'Trait'),
+    description:feature?.description??'',polarity};
+}
+// A positive cost is a burden; a positive capability is a benefit.
+const burdens=new Set(['weight','base_energy_cost','adjusted_energy_cost','stats.energy_cost','stats.transport_weight','stats.transport_weight_bonus']);
+const capabilities=new Set(['hp','stats.base_ac','stats.ac_bonus','stats.weight_capacity','stats.torque','stats.base_speed_ft','stats.range_ft','stats.reach_ft','stats.attack_bonus','stats.efficiency','stats.energy_capacity','stats.protected_energy','stats.operator_capacity','stats.damage_dice_count','stats.damage_die_sides','stats.damage_bonus','stats.damage']);
+export function valuePolarity(path,value){
+  if(typeof value!=='number'||!Number.isFinite(value)||value===0)return 'neutral';
+  if(burdens.has(path))return value>0?'negative':'positive';
+  if(capabilities.has(path))return value>0?'positive':'negative';
+  return 'neutral';
+}
+export function changePolarity(effect){
+  if(effect.op==='add')return valuePolarity(effect.path,Number(effect.value));
+  if(effect.path==='special_features'){
+    if(effect.op==='append')return traitInfo(effect.value).polarity;
+    if(effect.op==='remove_key'){
+      const polarity=traitInfo({key:effect.value}).polarity;
+      return polarity==='negative'?'positive':polarity==='positive'?'negative':'neutral';
+    }
+  }
+  return 'neutral';
+}
