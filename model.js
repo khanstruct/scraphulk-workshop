@@ -116,7 +116,8 @@ export function componentTraits(component){
   const tire=flatTireProfile(component);
   const traits=(component.special_features??[]).map(traitInfo).map(f=>{
     if(f.key==='flat_tire'&&tire){
-      return {...f,description:f.description+' Each flat tire reduces Torque by '+tire.perTire+'.'};
+      const description=f.description.replace(/\s*Each flat tire reduces Torque(?: by [^.]+)?\./gi,'').trim();
+      return {...f,description:(description?description+' ':'')+'Each flat tire reduces Torque.'};
     }
     return f;
   });
@@ -129,10 +130,20 @@ export function overviewTraits(items,projects){
   const grouped=new Map();
   for(const component of mounted){
     for(const trait of componentTraits(component)){
+      // The Overview has one combined flat-tire condition; individual losses
+      // are shown in the separate wheel-pair trackers.
+      if(trait.key==='flat_tire_condition')continue;
       const key=JSON.stringify([trait.key,trait.name,trait.description,trait.polarity]);
       if(!grouped.has(key))grouped.set(key,{...trait,sources:[]});
       grouped.get(key).sources.push({id:component.id,name:component.name});
     }
+  }
+  const tires=mounted.map(flatTireProfile).filter(Boolean);
+  const flats=tires.reduce((sum,t)=>sum+t.flats,0);
+  if(flats){
+    const count=tires.reduce((sum,t)=>sum+t.count,0),loss=tires.reduce((sum,t)=>sum+t.loss,0);
+    grouped.set('flat_tire_condition',{key:'flat_tire_condition',name:'Flat Tire',polarity:'negative',
+      description:`${flats} of ${count} tires flat. −${loss} Torque.`,sources:[]});
   }
   return [...grouped.values()].sort((a,b)=>a.name.localeCompare(b.name));
 }
