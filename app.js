@@ -185,7 +185,7 @@ function effectText(e){
 function salvageStat(label,value,meta,paths=[],tone='neutral'){
  const changes=statChanges(meta,paths);
  const upgrades=changes.upgrade.map(x=>x.name).join(', '),repairs=changes.repair.map(x=>x.name).join(', ');
- return `<div class="stat salvage-stat${upgrades?' upgradeable':''}"><div class="label">${esc(label)}</div><div class="value value-${esc(tone)}">${esc(value??'—')}</div>${upgrades||repairs?`<div class="stat-markers">${upgrades?`<span class="stat-upgrade" title="${esc(upgrades)}">↑ Upgradeable</span>`:''}${repairs?`<span class="stat-repair" title="${esc(repairs)}">Repairable</span>`:''}</div>`:''}</div>`;
+ return `<div class="stat salvage-stat${upgrades?' upgradeable':''}"><div class="label">${esc(label)}</div><div class="value value-${esc(tone)}">${esc(value??'—')}</div>${upgrades||repairs?`<div class="stat-markers">${upgrades?`<span class="stat-upgrade" title="${esc(upgrades)}">↑ Upgradeable</span>`:''}${repairs?`<span class="stat-repair" title="${esc(repairs)}">Damaged</span>`:''}</div>`:''}</div>`;
 }
 function traitCard(f,notes=[]){
  const polarity=f.polarity??'neutral';
