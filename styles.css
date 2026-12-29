@@ -164,3 +164,10 @@
 .project.is-optional .progressbar span{background:#dfc27b}
 .project.is-complete .progressbar{background:#3c5841}
 .project.is-complete .progressbar span{background:#a7caa7}
+
+/* In-dialog salvage QR scanner. */
+.scan-camera{display:flex;flex-direction:column;gap:10px;align-items:center;text-align:center;padding:12px;background:#1b231e;border:1px solid var(--border);border-radius:9px}
+.scan-camera video{display:block;width:100%;max-height:300px;aspect-ratio:4/3;object-fit:cover;border-radius:6px;background:#111712}
+.scan-camera .btn{align-self:stretch}
+.scan-body>label{display:block;margin-top:16px}
+.scan-body>.scan-form{margin-top:6px}
