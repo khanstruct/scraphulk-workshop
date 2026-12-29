@@ -412,7 +412,7 @@ function renderDetail(){
  if(blueprint){meta.location='Blueprint';meta.condition=S.preview.enabled?'Available':'Locked';meta.damaged=!S.preview.enabled;}
  const title=(meta.upgraded?'Upgraded ':'')+c.name;
  // Fabrication recipes belong only to blueprint previews and active builds, never salvage cards.
- const workProjects=projects.filter(p=>p.action_type!=='fabricate'||blueprint||(!previews&&item.state==='building'));
+ const workProjects=projects.filter(p=>p.action_type!=='fabricate'||blueprint||(!previews&&item.state==='building')).sort((a,b)=>Number(b.action_type==='repair')-Number(a.action_type==='repair'));
  const isModifier=c.kind==='modifier', stats=[salvageStat('Weight',c.weight,meta,['weight'],valuePolarity('weight',c.weight)),salvageStat('HP',`+${c.hp}`,meta,['hp'],valuePolarity('hp',c.hp))];
  if(c.base_energy_cost!=null){
    const mounted=!previews&&effectiveState(item)==='installed';
@@ -449,6 +449,7 @@ function renderDetail(){
  <div class="detail-body salvage-body">
  <header class="salvage-heading"><h2>${esc(title)}</h2><div class="salvage-state">${esc(meta.location)} <span class="status-dash">–</span> <strong class="condition ${meta.building?'building':meta.damaged?'damaged':'ready'}">${meta.condition}</strong></div><div class="detail-label">${esc(cat[0]+' · '+labelize(c.subcategory)+(isModifier?' · Modifier':''))}</div></header>
  ${item.state==='salvaged'?'<p class="salvage-destroyed">This component has been permanently destroyed and can no longer be used or collected.</p>':`<div class="detail-info salvage-stats">${stats.join('')}</div>
+ ${!blueprint&&!meta.building&&!item.is_functional?'<div class="notice error" role="status"><strong>Inoperable.</strong> Complete the required repairs before mounting or attaching this component.</div>':meta.repairs.length?'<div class="notice error" role="status">Limited performance until the required repairs are complete.</div>':''}
  ${!previews&&effectiveState(item)==='installed'&&c.category==='movement'&&c.base_energy_cost!=null?'<p class="muted small">Movement uses the combined energy cost shown on the Overview.</p>':''}
  ${renderTraits(c,meta)}
  ${previews&&item.state==='unclaimed'?salvageBundleView(item):''}
