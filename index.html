@@ -6,12 +6,12 @@
 <meta name="theme-color" content="#242722">
 <title>Scraphulk Workshop</title>
 <link rel="icon" href="favicon.ico?v=38d98e34" type="image/x-icon" sizes="16x16 32x32 48x48">
-<link rel="stylesheet" href="styles.css?v=1662ebc5">
+<link rel="stylesheet" href="styles.css?v=9fc0dd4f">
 </head>
 <body>
 <header class="topbar">
   <div class="brand"><img class="brand-mark" src="favicon.ico?v=38d98e34" alt="" aria-hidden="true" width="36" height="36" style="flex:0 0 36px;object-fit:contain"><div><div class="brand-name">Scraphulk Workshop</div><div class="brand-sub">The Pit Tournament</div></div></div>
-  <div id="connection" class="connection" aria-live="polite">Connecting…</div>
+  <div class="header-status"><div id="member-identity" class="member-identity" hidden></div><div id="connection" class="connection" aria-live="polite">Connecting…</div></div>
 </header>
 <main id="app" tabindex="-1">
   <section class="entry panel"><h1>Opening the workshop</h1><p class="muted">Connecting to the shared inventory.</p></section>
@@ -20,10 +20,11 @@
   <button data-tab="overview" aria-selected="true"><span aria-hidden="true">▣</span> Overview</button>
   <button data-tab="workshop" aria-selected="false"><span aria-hidden="true">⚒</span> Workshop</button>
   <button data-tab="storage" aria-selected="false"><span aria-hidden="true">▤</span> Storage</button>
+  <button data-tab="crew" aria-selected="false" hidden><span aria-hidden="true">♟</span> Crew</button>
 </nav>
 <dialog id="detail"><div id="detail-content"></div></dialog>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <noscript>This workshop requires JavaScript.</noscript>
-<script type="module" src="app.js?v=89d17640"></script>
+<script type="module" src="app.js?v=dda65d1e"></script>
 </body>
 </html>

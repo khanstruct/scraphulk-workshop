@@ -3,7 +3,12 @@ import {categoryInfo,labelize,effective,computeOverview,energyCost,compatibility
 const SUPABASE_URL='https://ldvphdtvuwemmnolnsjy.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY='sb_publishable_KX1j-PNq_AylKzphq_YCUQ_uzAHvJMR';
 const app=document.querySelector('#app'), tabs=document.querySelector('#tabs'), dialog=document.querySelector('#detail'), dc=document.querySelector('#detail-content'), conn=document.querySelector('#connection'), toastEl=document.querySelector('#toast');
-const S={api:null,team:null,member:null,items:[],projects:[],tab:'overview',selected:null,preview:null,filter:'all',search:'',busy:false,live:false,channel:null,refreshTimer:null,invite:readInvite(),card:readCard()};
+const S={api:null,team:null,member:null,userId:null,crew:[],items:[],projects:[],tab:'overview',selected:null,preview:null,filter:'all',search:'',busy:false,live:false,channel:null,refreshTimer:null,invite:readInvite(),card:readCard()};
+const memberFields='team_id,user_id,role,display_name,can_pilot,can_engineer';
+const isDM=(m=S.member)=>m?.role==='dm';
+const canPilot=(m=S.member)=>isDM(m)||m?.can_pilot===true;
+const canEngineer=(m=S.member)=>isDM(m)||m?.can_engineer===true;
+function crewRole(m){return isDM(m)?'DM':[m?.can_pilot?'Pilot':'',m?.can_engineer?'Engineer':''].filter(Boolean).join(' · ')||'Crew'}
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const esc=x=>String(x??'').replace(/[&<>"']/g,y=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[y]));
 const n=x=>Number(x)||0;
@@ -28,7 +33,10 @@ function clearUrl(field){const u=new URL(location.href);u.searchParams.delete(fi
 function showJoin(note=''){tabs.hidden=true;app.innerHTML=`<section class="entry panel"><h1>Join the workshop</h1><p class="muted">Use your private invitation and character name. This browser will remember your session.</p>${note?`<div class="notice error" role="alert">${esc(note)}</div>`:''}
 <form class="form" id="join-form"><label>Character name<input name="name" required maxlength="40" autocomplete="nickname" placeholder="e.g. Lyra"></label><label>Workshop invitation<input name="invite" required autocomplete="off" autocapitalize="none" spellcheck="false" value="${esc(S.invite)}" placeholder="Paste your invitation code"></label><button class="btn full" type="submit">Join Workshop</button></form>${S.card?'<p class="footer-note">Your salvage card will open after you join.</p>':''}</section>`;setStatus('Not joined')}
 async function getMembership(){
- const membership=requireResult(await S.api.from('team_members').select('team_id,role,display_name'));
+ const session=requireResult(await S.api.auth.getSession()).session;
+ if(!session)return false;
+ S.userId=session.user.id;
+ const membership=requireResult(await S.api.from('team_members').select(memberFields).eq('user_id',S.userId));
  if(!membership?.length)return false;
  const last=readLocal('scraphulk.activeTeam');
  S.member=membership.find(m=>m.team_id===last)??membership[0];writeLocal('scraphulk.activeTeam',S.member.team_id);return true;
@@ -36,14 +44,17 @@ async function getMembership(){
 async function refresh(render=true){
  if(!S.member)return;
  const tid=S.member.team_id;
- const [teamRes,itemRes]=await Promise.all([
+ const [teamRes,itemRes,memberRes]=await Promise.all([
    S.api.from('teams').select('*').eq('id',tid).single(),
-   S.api.from('components').select('*,definition:component_definitions(*)').eq('team_id',tid).order('created_at')
+   S.api.from('components').select('*,definition:component_definitions(*)').eq('team_id',tid).order('created_at'),
+   S.api.from('team_members').select(memberFields).eq('team_id',tid).eq('user_id',S.userId).single()
  ]);
+ const member=requireResult(memberRes);
+ const crew=isDM(member)?requireResult(await S.api.from('team_members').select(memberFields).eq('team_id',tid).order('created_at')):[];
  const team=requireResult(teamRes),items=requireResult(itemRes)??[];
  const ids=items.map(x=>x.id);
  const projects=ids.length?requireResult(await S.api.from('construction_projects').select('*').in('component_id',ids).order('created_at')):[];
- S.team=team;S.items=items;S.projects=projects??[];
+ S.team=team;S.member=member;S.crew=crew??[];S.items=items;S.projects=projects??[];
  if(render){renderPage();if(dialog.open&&!S.preview&&S.selected&&!dialog.contains(document.activeElement?.closest('form')))renderDetail();}
 }
 function subscribe(){
@@ -52,6 +63,7 @@ function subscribe(){
  const update=()=>{clearTimeout(S.refreshTimer);S.refreshTimer=setTimeout(()=>refresh().catch(e=>toast(niceError(e),true)),120)};
  S.channel=S.api.channel('workshop-'+team)
  .on('postgres_changes',{event:'*',schema:'public',table:'teams',filter:'id=eq.'+team},update)
+ .on('postgres_changes',{event:'*',schema:'public',table:'team_members',filter:'team_id=eq.'+team},update)
  .on('postgres_changes',{event:'*',schema:'public',table:'components',filter:'team_id=eq.'+team},update)
  .on('postgres_changes',{event:'*',schema:'public',table:'construction_projects'},update)
  .subscribe(s=>{S.live=s==='SUBSCRIBED';setStatus(S.live?'● Live':s==='CHANNEL_ERROR'?'Sync interrupted':'Connecting…',S.live)});
@@ -79,7 +91,8 @@ const resourceTypes=[['scrap','Scrap','salvage_scrap'],['oil','Oil','salvage_oil
 function resourceBar(){
  return `<div class="resourcebar">${resourceTypes.map(([key,name])=>{
    const amount=n(S.team[key]);
-   return `<div class="resource resource-adjust"><div class="resource-amount"><strong>${amount}</strong><span>${name}</span></div><div class="resource-arrows" role="group" aria-label="Adjust ${name}"><button type="button" data-action="adjust-resource" data-id="${key}" data-delta="1" aria-label="Increase ${name}">▲</button><button type="button" data-action="adjust-resource" data-id="${key}" data-delta="-1" aria-label="Decrease ${name}"${amount<=0?' disabled':''}>▼</button></div></div>`;
+   const arrows=canEngineer()?`<div class="resource-arrows" role="group" aria-label="Adjust ${name}"><button type="button" data-action="adjust-resource" data-id="${key}" data-delta="1" aria-label="Increase ${name}">▲</button><button type="button" data-action="adjust-resource" data-id="${key}" data-delta="-1" aria-label="Decrease ${name}"${amount<=0?' disabled':''}>▼</button></div>`:'';
+   return `<div class="resource${arrows?' resource-adjust':''}"><div class="resource-amount"><strong>${amount}</strong><span>${name}</span></div>${arrows}</div>`;
  }).join('')}</div>`;
 }
 function salvageBundle(item){
@@ -121,7 +134,7 @@ function sourceLabels(sources=[]){
 function tireCheckboxes(c,title=''){
  const tire=flatTireProfile(c);if(!tire)return '';
  return `<div class="tire-check-group"><div class="tire-check-head">${title?`<strong>${esc(title)}</strong>`:''}<span class="${tire.flats?'value-negative':'muted'}">${tire.flats} / ${tire.count} flat · −${tire.perTire} Torque each${tire.flats?' · −'+tire.loss+' total':''}</span></div>
- <div class="tire-checks">${Array.from({length:tire.count},(_,i)=>i+1).map(index=>`<label class="tire-check${tire.flatSlots.includes(index)?' is-flat':''}"><input type="checkbox" data-flat-tire="${esc(c.id)}" data-tire-index="${index}" aria-label="${esc((title||c.name)+' tire '+index+' flat')}" ${tire.flatSlots.includes(index)?'checked':''}><span>Tire ${index}</span></label>`).join('')}</div></div>`;
+ <div class="tire-checks">${Array.from({length:tire.count},(_,i)=>i+1).map(index=>`<label class="tire-check${tire.flatSlots.includes(index)?' is-flat':''}${canEngineer()?'':' is-readonly'}"><input type="checkbox" data-flat-tire="${esc(c.id)}" data-tire-index="${index}" aria-label="${esc((title||c.name)+' tire '+index+' flat')}" ${tire.flatSlots.includes(index)?'checked':''}${canEngineer()?'':' disabled'}><span>Tire ${index}</span></label>`).join('')}</div></div>`;
 }
 function statBlockTraits(){
  const traits=overviewTraits(S.items,S.projects);
@@ -205,7 +218,7 @@ function renderOverview(){
  const loaded=o.capacity!==null&&o.load>o.capacity,underpowered=o.weight>o.torque;
  return `<div class="toolbar"><div><h1>Scraphulk Overview</h1></div>${btn('Open salvage card','scan','','secondary')}</div>
  <article class="hulk-statblock">
- <header class="hulk-statblock-header"><div><div class="hulk-name-row"><h2>${esc(S.team.name)}</h2><button class="hulk-name-edit" type="button" data-action="rename-hulk" aria-label="Edit Scraphulk name" title="Edit Scraphulk name">✎</button></div>${o.missing.length?`<p class="muted value-negative"><strong>${esc(o.missing.join(' • '))}</strong></p>`:''}</div></header>
+ <header class="hulk-statblock-header"><div><div class="hulk-name-row"><h2>${esc(S.team.name)}</h2>${canPilot()?'<button class="hulk-name-edit" type="button" data-action="rename-hulk" aria-label="Edit Scraphulk name" title="Edit Scraphulk name">✎</button>':''}</div>${o.missing.length?`<p class="muted value-negative"><strong>${esc(o.missing.join(' • '))}</strong></p>`:''}</div></header>
  ${hasMounted('engine')?`<dl class="hulk-core">${hulkCore('Armor Class',o.ac??'—',o.ac==null?'neutral':'positive')}${hulkCore('Hit Points',o.hp,'positive')}${hulkCore('Movement',o.speed+' ft.',o.speed?'positive':'negative',o.movementEnergy,o.movementBaseEnergy,'Base Speed + 5 ft. for every full 5 Torque above Total Weight')}</dl>
  <dl class="hulk-specs">
  ${hulkSpec('Chassis Load',o.load+' / '+(o.capacity??'—'),loaded?'negative':'neutral')}
@@ -227,16 +240,31 @@ function renderInventory(){
  return `<div class="toolbar"><div><h1>${inShop?'Workshop':'Storage'}</h1><p class="muted">${base.length} component${base.length===1?'':'s'}${inShop?' · Repair, upgrade and install.':''}</p></div>${btn('Open salvage card','scan','','secondary')}</div>${resourceBar()}
  <div class="tools"><input id="search" aria-label="Search components" placeholder="Search components" value="${esc(S.search)}"><select id="filter" aria-label="Component category"><option value="all">All categories</option>${catOptions}</select></div><div id="inventory-list">${listCards(filtered,inShop?'Move a component here from Storage to begin work.':'No matching components in Storage.')}</div>`;
 }
+function renderCrew(){
+ const players=S.crew.filter(m=>!isDM(m));
+ const toggle=(m,key,label,checked)=>`<label class="crew-toggle"><span>${label}</span><input type="checkbox" role="switch" data-crew-permission="${key}" data-user="${esc(m.user_id)}" aria-label="${esc((m.display_name||'Crew member')+' '+label+' permission')}"${checked?' checked':''}></label>`;
+ const rows=S.crew.map(m=>`<article class="crew-row"><div class="crew-person"><strong>${esc(m.display_name||'Unnamed crew member')}${m.user_id===S.userId?' <span class="muted small">(You)</span>':''}</strong><span class="crew-role">${esc(crewRole(m))}</span></div>${isDM(m)?'<span class="muted small crew-all">All permissions</span>':`<div class="crew-permissions">${toggle(m,'pilot','Pilot',m.can_pilot)}${toggle(m,'engineer','Engineer',m.can_engineer)}</div>`}</article>`).join('');
+ return `<div class="toolbar"><div><h1>Crew</h1><p class="muted">${players.length} registered player${players.length===1?'':'s'}</p></div>${btn('Refresh','refresh-crew','','secondary')}</div>
+ <section class="panel crew-panel"><p class="crew-guide"><strong>Pilot:</strong> Rename the Scraphulk. <strong>Engineer:</strong> Adjust resources and mark damage.</p><div class="crew-list">${rows||'<div class="empty">No registered crew yet.</div>'}</div></section>`;
+}
+function syncMemberUI(){
+ const crewTab=tabs.querySelector('[data-tab="crew"]');
+ if(crewTab)crewTab.hidden=!isDM();
+ if(S.tab==='crew'&&!isDM())S.tab='overview';
+ const identity=document.querySelector('#member-identity');
+ if(identity){identity.hidden=!S.member;identity.textContent=S.member?((S.member.display_name||'Crew member')+' · '+crewRole(S.member)):'';identity.title=identity.textContent;}
+}
 function renderPage(){
  if(!S.team)return;
- // Leave an active name editor intact during real-time inventory updates.
- if(S.tab==='overview'&&app.querySelector('#hulk-name-form'))return;
+ syncMemberUI();
+ // Leave an authorized name editor intact during real-time inventory updates.
+ if(S.tab==='overview'&&canPilot()&&app.querySelector('#hulk-name-form'))return;
  const old=document.activeElement?.id==='search'?[document.activeElement.selectionStart,document.activeElement.selectionEnd]:null;
- app.innerHTML=S.tab==='overview'?renderOverview():renderInventory();tabs.querySelectorAll('button').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===S.tab)));
+ app.innerHTML=S.tab==='overview'?renderOverview():S.tab==='crew'?renderCrew():renderInventory();tabs.querySelectorAll('button').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===S.tab)));
  if(old){const input=document.querySelector('#search');if(input){input.focus();input.setSelectionRange(...old)}}
 }
 function editHulkName(){
- if(S.busy||S.tab!=='overview'||!S.team)return;
+ if(S.busy||S.tab!=='overview'||!S.team||!canPilot())return;
  const row=app.querySelector('.hulk-name-row');
  if(!row||row.querySelector('#hulk-name-form'))return;
  row.innerHTML=`<form class="hulk-name-form" id="hulk-name-form"><input id="hulk-name-input" name="name" type="text" required maxlength="64" inputmode="text" autocapitalize="words" enterkeyhint="done" aria-label="Scraphulk name" value="${esc(S.team.name)}"><button class="btn" type="submit">Save</button><button class="btn secondary" type="button" data-action="cancel-rename">Cancel</button></form>`;
@@ -250,7 +278,7 @@ function cancelHulkName(){
  form.remove();renderPage();
 }
 async function saveHulkName(form){
- if(S.busy)return;
+ if(S.busy||!canPilot())return;
  const input=form.querySelector('input'),name=input.value.trim();
  if(!name||name.length>64){input.setCustomValidity('Enter a name of 1 to 64 characters.');input.reportValidity();return}
  input.setCustomValidity('');
@@ -306,7 +334,7 @@ function renderTraits(c,meta){
 function flatTireTracker(c,item,previews){
  const tire=flatTireProfile(c);
  if(!tire||previews||!['installed','workshop'].includes(item.state))return '';
- return `<section class="tire-tracker"><h3>Flat tires</h3><p class="muted">Check a tire when it goes flat.</p>${tireCheckboxes(c)}</section>`;
+ return `<section class="tire-tracker"><h3>Flat tires</h3>${canEngineer()?'<p class="muted">Check a tire when it goes flat.</p>':''}${tireCheckboxes(c)}</section>`;
 }
 function projectCard(p,canWork){
  const done=p.status==='completed',percent=Math.min(100,Math.floor(100*n(p.progress)/Math.max(1,n(p.required_progress))));
@@ -522,12 +550,13 @@ async function perform(fn){
  try{await fn()}catch(e){toast(niceError(e),true)}finally{S.busy=false}
 }
 document.addEventListener('click',e=>{
- const tab=e.target.closest('[data-tab]');if(tab){S.tab=tab.dataset.tab;S.search='';S.filter='all';renderPage();return}
+ const tab=e.target.closest('[data-tab]');if(tab){if(tab.dataset.tab==='crew'&&!isDM())return;S.tab=tab.dataset.tab;S.search='';S.filter='all';renderPage();return}
  const b=e.target.closest('[data-action]');if(!b)return;const {action,id,destination}=b.dataset;
  if(action==='open'){openItem(id);return}if(action==='close'){stopScanCamera();dialog.close();return}if(action==='scan'){scanDialog();return}if(action==='scan-retry'){void startScanCamera();return}
  if(action==='rename-hulk'){editHulkName();return}if(action==='cancel-rename'){cancelHulkName();return}
+ if(action==='refresh-crew'){if(isDM())perform(()=>refresh());return}
  if(action==='adjust-resource'){
-   if(b.disabled||!S.member)return;
+   if(b.disabled||!S.member||!canEngineer())return;
    const team=S.member.team_id,delta=Number(b.dataset.delta);
    // Queue rapid taps; the database applies each adjustment atomically.
    resourceQueue=resourceQueue.then(async()=>{
@@ -590,15 +619,28 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&e.target.id==='hulk
 document.addEventListener('change',e=>{
  if(e.target.id==='filter'){S.filter=e.target.value;renderPage();return}
  const input=e.target;
+ if(input.matches('[data-crew-permission]')){
+   const enabled=input.checked;
+   if(!isDM()||S.busy){input.checked=!enabled;return}
+   const user=input.dataset.user,permission=input.dataset.crewPermission;
+   document.querySelectorAll('[data-crew-permission]').forEach(x=>x.disabled=true);
+   perform(async()=>{
+     try{
+       await rpc('set_crew_permission',{p_team:S.member.team_id,p_user:user,p_permission:permission,p_enabled:enabled});
+       await refresh();
+     }catch(err){input.checked=!enabled;await refresh().catch(()=>{});throw err}
+     finally{document.querySelectorAll('[data-crew-permission]').forEach(x=>x.disabled=false)}
+   });return;
+ }
  if(input.matches('[data-flat-tire]')){
    const flat=input.checked;
-   if(S.busy){input.checked=!flat;return}
+   if(S.busy||!canEngineer()){input.checked=!flat;return}
    const id=input.dataset.flatTire,index=Number(input.dataset.tireIndex);
    document.querySelectorAll('[data-flat-tire]').forEach(x=>x.disabled=true);
    perform(async()=>{
      try{await rpc('set_flat_tire',{p_team:S.member.team_id,p_component:id,p_tire:index,p_flat:flat});await refresh();if(dialog.open&&S.selected===id)renderDetail();}
      catch(err){input.checked=!flat;throw err}
-     finally{document.querySelectorAll('[data-flat-tire]').forEach(x=>x.disabled=false)}
+     finally{document.querySelectorAll('[data-flat-tire]').forEach(x=>x.disabled=!canEngineer())}
    });
  }
 });
