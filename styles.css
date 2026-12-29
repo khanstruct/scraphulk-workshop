@@ -237,3 +237,11 @@
 .salvage-project .project-head>.badge{color:#ffd2c6;border-color:#bd8077}
 .salvage-project .work-result small{white-space:normal;overflow-wrap:anywhere}
 .salvage-destroyed{color:#f2ada1;padding:12px;border:1px solid #b4776a;border-radius:8px;background:#3a2926}
+
+/* DM blueprint browsing */
+.blueprint-filter{display:flex;align-items:center;gap:10px;margin:0 0 12px;color:var(--muted);font-size:13px;font-weight:650}
+.blueprint-filter select{flex:1;min-width:0;width:auto}
+.blueprint-manager-row .crew-person{flex:1}
+.blueprint-manager-actions{display:flex;align-items:center;gap:10px;flex-shrink:0}
+.blueprint-manager-actions .btn{min-height:36px}
+@media(max-width:400px){.blueprint-manager-actions{gap:6px}.blueprint-manager-actions .btn{padding:7px 9px}.blueprint-manager-row .crew-toggle{min-width:55px}}

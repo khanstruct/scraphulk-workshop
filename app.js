@@ -3,7 +3,7 @@ import {categoryInfo,labelize,effective,computeOverview,energyCost,compatibility
 const SUPABASE_URL='https://ldvphdtvuwemmnolnsjy.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY='sb_publishable_KX1j-PNq_AylKzphq_YCUQ_uzAHvJMR';
 const app=document.querySelector('#app'), tabs=document.querySelector('#tabs'), dialog=document.querySelector('#detail'), dc=document.querySelector('#detail-content'), conn=document.querySelector('#connection'), toastEl=document.querySelector('#toast');
-const S={api:null,team:null,member:null,userId:null,crew:[],blueprints:[],salvageQuotes:{},buildView:false,dmView:'crew',items:[],projects:[],tab:'overview',selected:null,preview:null,filter:'all',search:'',busy:false,live:false,channel:null,refreshTimer:null,invite:readInvite(),card:readCard()};
+const S={api:null,team:null,member:null,userId:null,crew:[],blueprints:[],salvageQuotes:{},buildView:false,dmView:'crew',blueprintFilter:'all',items:[],projects:[],tab:'overview',selected:null,preview:null,filter:'all',search:'',busy:false,live:false,channel:null,refreshTimer:null,invite:readInvite(),card:readCard()};
 const memberFields='team_id,user_id,role,display_name,can_pilot,can_engineer';
 const isDM=(m=S.member)=>m?.role==='dm';
 const canPilot=(m=S.member)=>isDM(m)||m?.can_pilot===true;
@@ -267,9 +267,21 @@ function renderBuildCatalogue(){
  }).join('');
  return `<div class="toolbar"><div><h1>Build Component</h1><p class="muted">Construct an available design from raw materials.</p></div>${btn('Back to Workshop','workshop-inventory','','secondary')}</div>${resourceBar()}<div class="blueprint-grid">${cards||'<div class="empty">No blueprints are available.</div>'}</div>`;
 }
+function blueprintFilterOptions(){
+ const categories=Object.entries(categoryInfo).map(([key,[label]])=>[key,label]);
+ const known=new Set(categories.map(([key])=>key));
+ const extra=[...new Set(S.blueprints.map(b=>b.category))].filter(key=>key&&!known.has(key)).map(key=>[key,labelize(key)]);
+ return [['all','All Components (A–Z)'],['weapons','Weapons (A–Z)'],...categories.concat(extra).map(([key,label])=>[key,label+' (A–Z)'])];
+}
+function filteredBlueprints(){
+ const filter=S.blueprintFilter;
+ return S.blueprints.filter(b=>filter==='all'||(filter==='weapons'?['melee','ranged'].includes(b.category):b.category===filter))
+  .sort((a,b)=>String(a.name).localeCompare(String(b.name),undefined,{sensitivity:'base',numeric:true}));
+}
 function renderBlueprintManager(){
- const rows=S.blueprints.map(b=>`<article class="crew-row blueprint-manager-row"><div class="crew-person"><strong>${esc(b.name)}</strong><span class="muted small">${esc((categoryInfo[b.category]?.[0]??labelize(b.category))+' · '+labelize(b.subcategory))}</span><span class="crew-role">${b.active_component_id?'In progress · '+n(b.progress)+'/'+n(b.required_progress):b.enabled?'Available':'Locked'}${b.active_component_id&&!b.enabled?' · No new copies':''}</span></div><label class="crew-toggle"><span>Available</span><input type="checkbox" role="switch" data-blueprint-toggle="${esc(b.id)}" aria-label="${esc(b.name+' blueprint availability')}"${b.enabled?' checked':''}></label></article>`).join('');
- return `<div class="toolbar"><div><h1>Blueprints</h1></div>${btn('Refresh','refresh-crew','','secondary')}</div><section class="panel crew-panel"><p class="crew-guide">Enable designs the crew can construct. Disabling a design blocks new copies, but does not cancel any work underway.</p><div class="crew-list">${rows||'<div class="empty">No blueprints have been defined.</div>'}</div></section>`;
+ const designs=filteredBlueprints();
+ const rows=designs.map(b=>`<article class="crew-row blueprint-manager-row"><div class="crew-person"><strong>${esc(b.name)}</strong><span class="muted small">${esc((categoryInfo[b.category]?.[0]??labelize(b.category))+' · '+labelize(b.subcategory))}</span><span class="crew-role">${b.active_component_id?'In progress · '+n(b.progress)+'/'+n(b.required_progress):b.enabled?'Available':'Locked'}${b.active_component_id&&!b.enabled?' · No new copies':''}</span></div><div class="blueprint-manager-actions">${btn('View','view-blueprint',b.id,'secondary small','aria-label="'+esc('View '+b.name)+'"')}<label class="crew-toggle"><span>Available</span><input type="checkbox" role="switch" data-blueprint-toggle="${esc(b.id)}" aria-label="${esc(b.name+' blueprint availability')}"${b.enabled?' checked':''}></label></div></article>`).join('');
+ return `<div class="toolbar"><div><h1>Blueprints</h1></div>${btn('Refresh','refresh-crew','','secondary')}</div><section class="panel crew-panel"><p class="crew-guide">Enable designs the crew can construct. Disabling a design blocks new copies, but does not cancel any work underway.</p><div class="blueprint-filter"><label for="blueprint-filter">Filter & sort</label><select id="blueprint-filter">${blueprintFilterOptions().map(([key,label])=>`<option value="${esc(key)}"${S.blueprintFilter===key?' selected':''}>${esc(label)}</option>`).join('')}</select></div><div class="crew-list">${rows||`<div class="empty">${S.blueprints.length?'No blueprints in this category.':'No blueprints have been defined.'}</div>`}</div></section>`;
 }
 function renderDM(){
  return `<nav class="dm-switcher" aria-label="DM views"><button type="button" class="btn secondary" data-action="dm-view" data-id="crew" aria-pressed="${S.dmView==='crew'}">Crew Permissions</button><button type="button" class="btn secondary" data-action="dm-view" data-id="blueprints" aria-pressed="${S.dmView==='blueprints'}">Blueprints</button></nav>${S.dmView==='blueprints'?renderBlueprintManager():renderCrew()}`;
@@ -392,11 +404,12 @@ function salvagePanel(item){
 }
 function renderDetail(){
  const item=S.preview?.component??perItem(S.selected);if(!item){dialog.close();return}
- const previews=!!S.preview, projects=previews?S.preview.projects??[]:ownProjects(item.id);
+ const previews=!!S.preview, blueprint=S.preview?.blueprint===true, projects=previews?S.preview.projects??[]:ownProjects(item.id);
  const temp=previews?{...item,definition:S.preview.definition}:item;
  const c=effective(temp,previews?[temp]:S.items,previews?projects:S.projects);
  const o=computeOverview(S.items,S.projects),s=c.stats,cat=categoryInfo[c.category]??['Component','◇'];const image=c.image_url?getImage(c.image_url):null;
  const meta=cardPresentation(item,projects,S.items);
+ if(blueprint){meta.location='Blueprint';meta.condition=S.preview.enabled?'Available':'Locked';meta.damaged=!S.preview.enabled;}
  const title=(meta.upgraded?'Upgraded ':'')+c.name;
  const workProjects=projects.filter(p=>!(item.source_region==='Workshop'&&item.state!=='building'&&p.action_type==='fabricate'&&p.status==='completed'));
  const isModifier=c.kind==='modifier', stats=[salvageStat('Weight',c.weight,meta,['weight'],valuePolarity('weight',c.weight)),salvageStat('HP',`+${c.hp}`,meta,['hp'],valuePolarity('hp',c.hp))];
@@ -415,7 +428,8 @@ function renderDetail(){
  if(s.damage_dice_count!=null)stats.push(salvageStat('Damage',damageString(s),meta,['stats.damage_dice_count','stats.damage_die_sides','stats.damage_bonus'],valuePolarity('stats.damage',s.damage_dice_count)));
  const attached=previews?[]:S.items.filter(a=>a.parent_component_id===item.id&&a.state==='attached');
  let actions='';
- if(previews)actions=item.state==='unclaimed'?
+ if(blueprint)actions='';
+ else if(previews)actions=item.state==='unclaimed'?
   btn('Send to Storage','claim',item.card_token,'','')+
   btn('Take Resources Only','resources-only',item.card_token,'secondary',salvageBundle(item).length?'':'disabled'):
   `<span class="badge complete">Already claimed · ${esc(labelize(item.state))}</span>`;
@@ -440,13 +454,19 @@ function renderDetail(){
  ${flatTireTracker(c,item,previews)}
  ${attached.length?`<div><h3>Attached modifiers</h3>${attached.map(a=>`<div class="attachment-row"><span>${esc(cName(a))}</span>${btn('View','open',a.id,'ghost small')}</div>`).join('')}</div>`:''}
  ${c.description&&!c.description.startsWith('Prototype')?`<p class="muted salvage-description">${esc(c.description)}</p>`:''}
- ${workProjects.length?`<div><h3>${item.state==='building'?'Construction':'Repairs & upgrades'}</h3>${workProjects.map(p=>projectCard(p,!previews&&['workshop','building'].includes(item.state))).join('')}</div>`:''}
+ ${blueprint?`<div><h3>Construction</h3>${workProjects.filter(p=>p.action_type==='fabricate').map(p=>projectCard(p,false)).join('')}</div>${workProjects.some(p=>p.action_type==='upgrade')?`<div><h3>Available upgrades</h3>${workProjects.filter(p=>p.action_type==='upgrade').map(p=>projectCard(p,false)).join('')}</div>`:''}`:workProjects.length?`<div><h3>${item.state==='building'?'Construction':'Repairs & upgrades'}</h3>${workProjects.map(p=>projectCard(p,!previews&&['workshop','building'].includes(item.state))).join('')}</div>`:''}
  ${['workshop','building'].includes(item.state)&&projects.some(p=>['available','in_progress'].includes(p.status))?'<p class="footer-note">Roll your construction check at the table, then select its result. Each attempt spends the listed materials (Failure spends half of each, rounded down).</p>':''}
  ${!previews&&item.state==='workshop'?salvagePanel(item):''} `}
  </div>${actions?`<div class="salvage-actions${previews&&item.state==='unclaimed'?' discover-actions':''} actions">${actions}</div>`:''}</div>`;
  if(!dialog.open)dialog.showModal();
 }
 function openItem(id){S.preview=null;S.selected=id;renderDetail();dialog.scrollTop=0}
+async function openBlueprint(id){
+ if(!isDM()||S.tab!=='crew'||S.dmView!=='blueprints'||!S.blueprints.some(b=>b.id===id))return;
+ const preview=await rpc('preview_blueprint',{p_team:S.member.team_id,p_blueprint:id});
+ if(!isDM()||S.tab!=='crew'||S.dmView!=='blueprints')return;
+ S.preview=preview;S.selected=null;renderDetail();dialog.scrollTop=0;
+}
 function closeTransferredItem(){
  S.card='';clearUrl('card');S.selected=null;S.preview=null;
  if(dialog.open)dialog.close();
@@ -597,6 +617,10 @@ document.addEventListener('click',e=>{
  if(action==='open'){openItem(id);return}if(action==='close'){stopScanCamera();dialog.close();return}if(action==='scan'){scanDialog();return}if(action==='scan-retry'){void startScanCamera();return}
  if(action==='rename-hulk'){editHulkName();return}if(action==='cancel-rename'){cancelHulkName();return}
  if(action==='refresh-crew'){if(isDM())perform(()=>refresh());return}
+ if(action==='view-blueprint'){
+   if(!isDM()||S.busy||b.disabled)return;
+   b.disabled=true;perform(async()=>{try{await openBlueprint(id)}finally{if(b.isConnected)b.disabled=false}});return;
+ }
  if(action==='dm-view'){if(isDM()&&['crew','blueprints'].includes(id)){S.dmView=id;renderPage()}return}
  if(action==='build-catalogue'){if(S.tab==='workshop'){S.buildView=true;renderPage()}return}
  if(action==='workshop-inventory'){S.buildView=false;renderPage();return}
@@ -691,6 +715,7 @@ document.addEventListener('input',e=>{if(e.target.id==='search'){S.search=e.targ
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&e.target.id==='hulk-name-input'){e.preventDefault();cancelHulkName()}});
 document.addEventListener('change',e=>{
  if(e.target.id==='filter'){S.filter=e.target.value;renderPage();return}
+ if(e.target.id==='blueprint-filter'){if(isDM()&&blueprintFilterOptions().some(([key])=>key===e.target.value)){S.blueprintFilter=e.target.value;renderPage();document.querySelector('#blueprint-filter')?.focus();}return}
  const input=e.target;
  if(input.matches('[data-blueprint-toggle]')){
    const enabled=input.checked;
