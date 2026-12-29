@@ -206,7 +206,7 @@ function renderOverview(){
  return `<div class="toolbar"><div><h1>Scraphulk Overview</h1></div>${btn('Open salvage card','scan','','secondary')}</div>
  <article class="hulk-statblock">
  <header class="hulk-statblock-header"><div><h2>${esc(S.team.name)}</h2>${o.missing.length?`<p class="muted value-negative"><strong>${esc(o.missing.join(' • '))}</strong></p>`:''}</div></header>
- <dl class="hulk-core">${hulkCore('Armor Class',o.ac??'—',o.ac==null?'neutral':'positive')}${hulkCore('Hit Points',o.hp,'positive')}${hulkCore('Movement',o.speed+' ft.',o.speed?'positive':'negative',o.movementEnergy,o.movementBaseEnergy,'Base Speed + 5 ft. for every full 5 Torque above Total Weight')}</dl>
+ ${hasMounted('engine')?`<dl class="hulk-core">${hulkCore('Armor Class',o.ac??'—',o.ac==null?'neutral':'positive')}${hulkCore('Hit Points',o.hp,'positive')}${hulkCore('Movement',o.speed+' ft.',o.speed?'positive':'negative',o.movementEnergy,o.movementBaseEnergy,'Base Speed + 5 ft. for every full 5 Torque above Total Weight')}</dl>
  <dl class="hulk-specs">
  ${hulkSpec('Chassis Load',o.load+' / '+(o.capacity??'—'),loaded?'negative':'neutral')}
  ${hulkSpec('Total Weight',o.weight,o.weight?'negative':'neutral')}
@@ -215,10 +215,9 @@ function renderOverview(){
  ${hasMounted('battery')?hulkSpec('Battery',o.battery+' E',o.battery?'positive':'neutral'):''}
  ${hasMounted('capacitor')?hulkSpec('Capacitor',o.capacitor+' E',o.capacitor?'positive':'neutral'):''}
  ${hulkSpec('Operators',o.operators,o.operators?'positive':'neutral')}
- </dl>
+ </dl>`:''}
  ${o.warnings.length?`<div class="warnings"><ul>${o.warnings.map(w=>'<li>'+esc(w)+'</li>').join('')}</ul></div>`:''}
- ${statBlockTraits()}
- ${statBlockActions()}
+ ${hasMounted('engine')?`${statBlockTraits()}${statBlockActions()}`:''}
  </article>
  <div class="section-head"><h2>Installed components</h2><span class="muted">${installed.length} devices</span></div>${listCards(installed,'Nothing installed. Add a component from the Workshop.')}`;
 }
