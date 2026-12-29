@@ -383,11 +383,12 @@ function salvageReward(yielded){
 function salvagePanel(item){
  const q=S.salvageQuotes[item.id];
  const outcomes=[['nat1','Nat 1','bad'],['failure','Failure','bad'],['success','Success','good'],['nat20','Nat 20','great']];
- const disabled=!q?.configured||q.blocked;
- const reason=q?.blocked?'Detach all modifiers before salvaging.':!q?.configured?'Salvage values have not been configured.':'';
- return `<article class="project salvage-project"><div class="project-head"><h3>Salvage</h3>${q?.dc?`<span class="badge">DC ${n(q.dc)}</span>`:''}</div><p class="muted small">Permanently dismantles this component. Upgrades yield nothing. All results destroy the component.</p>
- ${q?.repairs_needed?`<p class="muted small">Failure penalty: −${n(q.repairs_needed)} Scrap (${n(q.repairs_needed)} outstanding repair${q.repairs_needed===1?'':'s'}).</p>`:''}
- <div class="work-results" role="group" aria-label="Salvage check result">${outcomes.map(([key,label,style])=>`<button type="button" class="work-result ${style}" data-action="salvage-result" data-id="${esc(item.id)}" data-outcome="${key}"${disabled?' disabled':''}><strong>${label}</strong><small>${q?.configured?esc(salvageReward(q.outcomes[key])||'No resources'):'—'}</small></button>`).join('')}</div>${reason?`<p class="work-shortage" role="status">${esc(reason)}</p>`:''}</article>`;
+ const registeredEngine=q?.registered_engine===true||item.definition?.subcategory==='engine';
+ const disabled=registeredEngine||!q?.configured||q.blocked;
+ const reason=registeredEngine?'Registered Engines may not be Deconstructed Under Penalty of Disqualification. ~The Golden Cavea':q?.blocked?'Detach all modifiers before salvaging.':!q?.configured?'Salvage values have not been configured.':'';
+ return `<article class="project salvage-project"><div class="project-head"><h3>Salvage</h3>${!registeredEngine&&q?.dc?`<span class="badge">DC ${n(q.dc)}</span>`:''}</div>${registeredEngine?'':'<p class="muted small">Permanently dismantles this component. Upgrades yield nothing. All results destroy the component.</p>'}
+ ${!registeredEngine&&q?.repairs_needed?`<p class="muted small">Failure penalty: −${n(q.repairs_needed)} Scrap (${n(q.repairs_needed)} outstanding repair${q.repairs_needed===1?'':'s'}).</p>`:''}
+ <div class="work-results" role="group" aria-label="Salvage check result">${outcomes.map(([key,label,style])=>`<button type="button" class="work-result ${style}" data-action="salvage-result" data-id="${esc(item.id)}" data-outcome="${key}"${disabled?' disabled':''}><strong>${label}</strong><small>${!registeredEngine&&q?.configured?esc(salvageReward(q.outcomes[key])||'No resources'):'—'}</small></button>`).join('')}</div>${reason?`<p class="work-shortage" role="status">${esc(reason)}</p>`:''}</article>`;
 }
 function renderDetail(){
  const item=S.preview?.component??perItem(S.selected);if(!item){dialog.close();return}
@@ -644,7 +645,7 @@ document.addEventListener('click',e=>{
  if(action==='salvage-result'){
    if(S.busy||b.disabled)return;
    const item=perItem(id),outcome=b.dataset.outcome,q=S.salvageQuotes[id];
-   if(item?.state!=='workshop'||!q?.configured||q.blocked||!q.outcomes[outcome])return;
+   if(item?.state!=='workshop'||item.definition?.subcategory==='engine'||q?.registered_engine||!q?.configured||q.blocked||!q.outcomes[outcome])return;
    const yieldText=salvageReward(q.outcomes[outcome])||'no resources';
    const warning=item.definition?.subcategory==='engine'?' This is your registered engine.':'';
    if(!window.confirm('Permanently salvage '+cName(item)+'?'+warning+' Expected recovery: '+yieldText+'. All upgrades will be lost. This cannot be undone.'))return;
