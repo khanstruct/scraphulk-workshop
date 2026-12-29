@@ -21,7 +21,7 @@ export function effective(item,items,projectList,includeModifiers=true){
     special_features:clone(item.feature_overrides??d.special_features??[]),compatibility:clone(d.compatibility??{}),modifier_effects:clone(d.modifier_effects??[])};
   const done=projectList.filter(p=>p.component_id===item.id&&p.status==='completed').sort((a,b)=>String(a.completed_at??'').localeCompare(String(b.completed_at??''))||String(a.id).localeCompare(String(b.id)));
   for(const p of done)for(const e of p.effects??[])applyEffect(result,e);
-  if(includeModifiers)for(const m of items.filter(x=>x.parent_component_id===item.id&&x.state==='attached')){
+  if(includeModifiers)for(const m of items.filter(x=>x.parent_component_id===item.id&&x.state==='attached').sort((a,b)=>Number(a.modifier_slot??0)-Number(b.modifier_slot??0)||String(a.id).localeCompare(String(b.id)))){
     const mod=effective(m,items,projectList,false);for(const e of mod.modifier_effects??[])applyEffect(result,e);
   }
   result.weight=Math.max(0,Number(result.weight)||0);result.hp=Math.max(0,Number(result.hp)||0);

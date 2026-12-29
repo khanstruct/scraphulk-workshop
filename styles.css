@@ -245,3 +245,22 @@
 .blueprint-manager-actions{display:flex;align-items:center;gap:10px;flex-shrink:0}
 .blueprint-manager-actions .btn{min-height:36px}
 @media(max-width:400px){.blueprint-manager-actions{gap:6px}.blueprint-manager-actions .btn{padding:7px 9px}.blueprint-manager-row .crew-toggle{min-width:55px}}
+
+/* Modifier sockets on the parent component */
+.modifier-section h3{margin-bottom:9px}
+.modifier-slots{display:grid;grid-template-columns:repeat(var(--slot-count,1),minmax(0,1fr));gap:9px}
+.modifier-slot{display:flex;flex-direction:column;gap:5px;align-items:center;min-width:0;padding:9px;border-radius:8px;background:#202923;border:1px dashed #79816c;color:var(--ink);text-align:center;cursor:pointer}
+.modifier-slot.filled{border-style:solid;border-color:#9a865b;background:#313a2d}
+.modifier-slot-label{font-size:12px;text-transform:uppercase;letter-spacing:.06em;font-weight:700;color:var(--brass)}
+.modifier-slot-art{width:100%;height:92px;border-radius:5px;overflow:hidden;display:grid;place-items:center;background:#171f19;color:var(--brass);font-size:30px}
+.modifier-slot-art img{width:100%;height:100%;object-fit:cover;display:block}
+.modifier-slot .empty-art{font-size:36px;line-height:1;border:1px dashed #68755f;background:#222b23}
+.modifier-slot strong{font-size:13px;overflow-wrap:anywhere}
+.modifier-slot small{font-size:11px;color:var(--muted);overflow-wrap:anywhere}
+.modifier-slot:disabled{opacity:.62;cursor:default}
+.modifier-picker-heading,.modifier-back{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.modifier-picker .component-grid{grid-template-columns:1fr}
+.modifier-picker .component-card .kind,.modifier-picker .component-card .meta{display:block}
+.modifier-compatibility{font-size:13px;color:var(--muted)}
+.modifier-compatibility strong{color:var(--ink)}
+.modifier-compatibility p{margin-top:5px}

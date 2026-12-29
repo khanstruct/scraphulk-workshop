@@ -1,9 +1,9 @@
-import {categoryInfo,labelize,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,flatTireProfile,componentTraits,overviewTraits,missingWorkMaterials,resourceList} from './model.js?v=b8eaf1ef';
+import {categoryInfo,labelize,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,flatTireProfile,componentTraits,overviewTraits,missingWorkMaterials,resourceList} from './model.js?v=514d7ada';
 
 const SUPABASE_URL='https://ldvphdtvuwemmnolnsjy.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY='sb_publishable_KX1j-PNq_AylKzphq_YCUQ_uzAHvJMR';
 const app=document.querySelector('#app'), tabs=document.querySelector('#tabs'), dialog=document.querySelector('#detail'), dc=document.querySelector('#detail-content'), conn=document.querySelector('#connection'), toastEl=document.querySelector('#toast');
-const S={api:null,team:null,member:null,userId:null,crew:[],blueprints:[],salvageQuotes:{},buildView:false,dmView:'crew',blueprintFilter:'all',items:[],projects:[],tab:'overview',selected:null,preview:null,filter:'all',search:'',busy:false,live:false,channel:null,refreshTimer:null,invite:readInvite(),card:readCard()};
+const S={api:null,team:null,member:null,userId:null,crew:[],blueprints:[],salvageQuotes:{},buildView:false,dmView:'crew',blueprintFilter:'all',items:[],projects:[],tab:'overview',selected:null,preview:null,modifierPicker:null,filter:'all',search:'',busy:false,live:false,channel:null,refreshTimer:null,invite:readInvite(),card:readCard()};
 const memberFields='team_id,user_id,role,display_name,can_pilot,can_engineer';
 const isDM=(m=S.member)=>m?.role==='dm';
 const canPilot=(m=S.member)=>isDM(m)||m?.can_pilot===true;
@@ -402,7 +402,45 @@ function salvagePanel(item){
  ${!registeredEngine&&q?.repairs_needed?`<p class="muted small">Failure penalty: −${n(q.repairs_needed)} Scrap (${n(q.repairs_needed)} outstanding repair${q.repairs_needed===1?'':'s'}).</p>`:''}
  <div class="work-results" role="group" aria-label="Salvage check result">${outcomes.map(([key,label,style])=>`<button type="button" class="work-result ${style}" data-action="salvage-result" data-id="${esc(item.id)}" data-outcome="${key}"${disabled?' disabled':''}><strong>${label}</strong><small>${!registeredEngine&&q?.configured?esc(salvageReward(q.outcomes[key])||'No resources'):'—'}</small></button>`).join('')}</div>${reason?`<p class="work-shortage" role="status">${esc(reason)}</p>`:''}</article>`;
 }
+function modifierSlotCount(c){return c.kind==='device'?Math.max(0,Math.min(2,Math.floor(n(c.modifier_slots)))):0}
+function modifierCompatibilityText(c){
+ const rules=c.compatibility??{},categories=(rules.categories??[]).map(x=>categoryInfo[x]?.[0]??labelize(x)),subcategories=(rules.subcategories??[]).map(labelize);
+ return [...categories,...subcategories].join(' or ')||'Any compatible device';
+}
+function modifierEffectsText(c){return (c.modifier_effects??[]).map(effectText).join(' · ')}
+function slotOccupant(hostId,slot){return S.items.find(x=>x.state==='attached'&&x.parent_component_id===hostId&&Number(x.modifier_slot)===slot)}
+function canChooseModifier(host){return !!host&&['storage','workshop','installed'].includes(host.state)&&modifierSlotCount(effectiveItem(host))>0}
+function availableModifiers(host){
+ if(!canChooseModifier(host))return [];
+ const parent=effectiveItem(host),assigned=new Set(S.items.filter(x=>x.state==='attached'&&x.parent_component_id===host.id).map(x=>x.definition_id));
+ return S.items.filter(x=>['storage','workshop'].includes(x.state)&&x.is_functional&&!assigned.has(x.definition_id)&&!cardPresentation(x,S.projects,S.items).damaged&&compatibility(effectiveItem(x),parent))
+  .sort((a,b)=>cName(a).localeCompare(cName(b),undefined,{sensitivity:'base'}));
+}
+function renderModifierSlots(item,c,previews){
+ const count=modifierSlotCount(c);if(!count)return '';
+ const interactive=!previews&&canChooseModifier(item);
+ return `<section class="modifier-section"><h3>Modifiers</h3><div class="modifier-slots" style="--slot-count:${count}">${Array.from({length:count},(_,i)=>{
+   const slot=i+1,attached=previews?null:slotOccupant(item.id,slot);
+   if(attached){const m=effectiveItem(attached),img=m.image_url?getImage(m.image_url):null;
+     return `<button type="button" class="modifier-slot filled" data-action="open" data-id="${esc(attached.id)}" aria-label="Modifier ${slot}: ${esc(m.name)}"><span class="modifier-slot-label">Modifier ${count>1?slot:''}</span><span class="modifier-slot-art">${img?`<img src="${esc(img)}" alt="">`:'<span aria-hidden="true">⚙</span>'}</span><strong>${esc(m.name)}</strong>${modifierEffectsText(m)?`<small>${esc(modifierEffectsText(m))}</small>`:''}</button>`;
+   }
+   return `<button type="button" class="modifier-slot empty-slot" data-action="choose-modifier" data-id="${esc(item.id)}" data-slot="${slot}" aria-label="Choose modifier for slot ${slot}"${interactive?'':' disabled'}><span class="modifier-slot-label">Modifier ${count>1?slot:''}</span><span class="modifier-slot-art empty-art" aria-hidden="true">+</span><strong>Empty</strong>${interactive?'<small>Choose modifier</small>':''}</button>`;
+ }).join('')}</div></section>`;
+}
+function renderModifierPicker(){
+ const picker=S.modifierPicker,host=perItem(picker?.hostId);
+ if(!host||!canChooseModifier(host)||picker.slot>modifierSlotCount(effectiveItem(host))||slotOccupant(host.id,picker.slot)){
+   S.modifierPicker=null;renderDetail();return;
+ }
+ const candidates=availableModifiers(host);
+ dc.innerHTML=`<div class="detail-header"><h2>Choose modifier</h2><button class="close" data-action="close" aria-label="Close">×</button></div><div class="detail-body modifier-picker"><div class="modifier-picker-heading">${btn('← Back','back-to-component',host.id,'secondary small')}<p class="muted">${esc(cName(host))} · Modifier ${picker.slot}</p></div><div class="component-grid">${candidates.map(item=>{
+   const m=effectiveItem(item),img=m.image_url?getImage(m.image_url):null,feature=modifierEffectsText(m);
+   return `<button type="button" class="component-card category-${esc(m.category)}" data-action="assign-modifier" data-id="${esc(item.id)}"><span class="thumb">${img?`<img src="${esc(img)}" alt="">`:'⚙'}</span><span><span class="name">${esc(m.name)}</span><span class="kind">${item.state==='storage'?'In Storage':'In Workshop'}</span><span class="meta">${esc(feature||'Compatible modifier')} · ${n(m.weight)} Wt · +${n(m.hp)} HP</span></span><span class="arrow" aria-hidden="true">›</span></button>`;
+ }).join('')||'<div class="empty">No ready, unassigned compatible modifiers in Storage or Workshop.</div>'}</div></div>`;
+ if(!dialog.open)dialog.showModal();
+}
 function renderDetail(){
+ if(S.modifierPicker&&!S.preview&&S.selected===S.modifierPicker.hostId){renderModifierPicker();return;}
  const item=S.preview?.component??perItem(S.selected);if(!item){dialog.close();return}
  const previews=!!S.preview, blueprint=S.preview?.blueprint===true, projects=previews?S.preview.projects??[]:ownProjects(item.id);
  const temp=previews?{...item,definition:S.preview.definition}:item;
@@ -427,7 +465,7 @@ function renderDetail(){
    stats.push(salvageStat(k==='torque'&&tire?.loss?'Torque (current / base)':statLabels[k]??labelize(k),display,meta,['stats.'+k],k==='torque'&&tire?.loss?'negative':valuePolarity('stats.'+k,v)));
  }
  if(s.damage_dice_count!=null)stats.push(salvageStat('Damage',damageString(s),meta,['stats.damage_dice_count','stats.damage_die_sides','stats.damage_bonus'],valuePolarity('stats.damage',s.damage_dice_count)));
- const attached=previews?[]:S.items.filter(a=>a.parent_component_id===item.id&&a.state==='attached');
+ const host=!previews&&item.state==='attached'?perItem(item.parent_component_id):null;
  let actions='';
  if(blueprint)actions='';
  else if(previews)actions=item.state==='unclaimed'?
@@ -436,25 +474,23 @@ function renderDetail(){
   `<span class="badge complete">Already claimed · ${esc(labelize(item.state))}</span>`;
  else if(item.state==='storage')actions=btn('Send to Workshop','move',item.id,'','data-destination="workshop"');
  else if(item.state==='installed')actions=btn('Send to Workshop','move',item.id,'secondary','data-destination="workshop"')+btn('Send to Storage','move',item.id,'secondary','data-destination="storage"');
- else if(item.state==='attached')actions=btn('Detach to Workshop','move',item.id,'secondary','data-destination="workshop"')+btn('Detach to Storage','move',item.id,'secondary','data-destination="storage"');
+ else if(item.state==='attached')actions=btn('Remove from Component','remove-modifier',item.id,'','data-destination="workshop"')+btn('Remove to Storage','remove-modifier',item.id,'secondary','data-destination="storage"');
  else if(item.state==='workshop'){
-  if(isModifier){
-   const targets=S.items.filter(x=>x.state==='installed'||x.state==='workshop').filter(x=>compatibility(c,effectiveItem(x)));
-   actions=targets.length?`<form id="attach-form" data-id="${esc(item.id)}" class="form"><label>Attach to<select required name="device">${targets.map(x=>`<option value="${esc(x.id)}">${esc(cName(x))} (${esc(labelize(x.state))})</option>`).join('')}</select></label><button class="btn" type="submit">Attach modifier</button></form>`:'<span class="muted">No compatible device in Workshop or installed.</span>';
-  }else actions=btn('Install on Scraphulk','move',item.id,'','data-destination="installed"'+(!item.is_functional?' disabled':''));
+  if(!isModifier)actions=btn('Install on Scraphulk','move',item.id,'','data-destination="installed"'+(!item.is_functional?' disabled':''));
   actions+=btn('Return to Storage','move',item.id,'secondary','data-destination="storage"');
  }
  dc.innerHTML=`<div class="salvage-card category-${esc(c.category)}"><div class="salvage-close-wrap"><button class="close salvage-close" data-action="close" aria-label="Close">×</button></div>
  <div class="salvage-hero">${image?`<img src="${esc(image)}" alt="${esc(c.name)}">`:`<div class="salvage-art-pending"><span aria-hidden="true">${esc(cat[1])}</span><small>Artwork pending</small></div>`}</div>
  <div class="detail-body salvage-body">
- <header class="salvage-heading"><h2>${esc(title)}</h2><div class="salvage-state">${esc(meta.location)} <span class="status-dash">–</span> <strong class="condition ${meta.building?'building':meta.damaged?'damaged':'ready'}">${meta.condition}</strong></div><div class="detail-label">${esc(cat[0]+' · '+labelize(c.subcategory)+(isModifier?' · Modifier':''))}</div></header>
+ <header class="salvage-heading">${host?`<div class="modifier-back">${btn('← Back to component','back-to-component',host.id,'secondary small')}<span class="muted small">${esc(cName(host))} · Modifier ${n(item.modifier_slot)}</span></div>`:''}<h2>${esc(title)}</h2><div class="salvage-state">${esc(meta.location)} <span class="status-dash">–</span> <strong class="condition ${meta.building?'building':meta.damaged?'damaged':'ready'}">${meta.condition}</strong></div><div class="detail-label">${esc(cat[0]+' · '+labelize(c.subcategory)+(isModifier?' · Modifier':''))}</div></header>
  ${item.state==='salvaged'?'<p class="salvage-destroyed">This component has been permanently destroyed and can no longer be used or collected.</p>':`<div class="detail-info salvage-stats">${stats.join('')}</div>
  ${!blueprint&&!meta.building&&!item.is_functional?'<div class="notice error" role="status"><strong>Inoperable.</strong> Complete the required repairs before mounting or attaching this component.</div>':meta.repairs.length?'<div class="notice error" role="status">Limited performance until the required repairs are complete.</div>':''}
  ${!previews&&effectiveState(item)==='installed'&&c.category==='movement'&&c.base_energy_cost!=null?'<p class="muted small">Movement uses the combined energy cost shown on the Overview.</p>':''}
  ${renderTraits(c,meta)}
+ ${isModifier?`<div class="modifier-compatibility"><strong>Compatible with:</strong> ${esc(modifierCompatibilityText(c))}${['storage','workshop'].includes(item.state)&&!previews?'<p class="muted small">Attach using an empty Modifier slot on a compatible component.</p>':''}</div>`:''}
  ${previews&&item.state==='unclaimed'?salvageBundleView(item):''}
  ${flatTireTracker(c,item,previews)}
- ${attached.length?`<div><h3>Attached modifiers</h3>${attached.map(a=>`<div class="attachment-row"><span>${esc(cName(a))}</span>${btn('View','open',a.id,'ghost small')}</div>`).join('')}</div>`:''}
+ ${renderModifierSlots(item,c,previews)}
  ${c.description&&!c.description.startsWith('Prototype')?`<p class="muted salvage-description">${esc(c.description)}</p>`:''}
  ${blueprint?`<div><h3>Construction</h3>${workProjects.filter(p=>p.action_type==='fabricate').map(p=>projectCard(p,false)).join('')}</div>${workProjects.some(p=>p.action_type==='upgrade')?`<div><h3>Available upgrades</h3>${workProjects.filter(p=>p.action_type==='upgrade').map(p=>projectCard(p,false)).join('')}</div>`:''}`:workProjects.length?`<div><h3>${item.state==='building'?'Construction':'Repairs & upgrades'}</h3>${workProjects.map(p=>projectCard(p,!previews&&['workshop','building'].includes(item.state))).join('')}</div>`:''}
  ${['workshop','building'].includes(item.state)&&workProjects.some(p=>['available','in_progress'].includes(p.status))?'<p class="footer-note">Roll your construction check at the table, then select its result. Each attempt spends the listed materials (Failure spends half of each, rounded down).</p>':''}
@@ -462,15 +498,15 @@ function renderDetail(){
  </div>${actions?`<div class="salvage-actions${previews&&item.state==='unclaimed'?' discover-actions':''} actions">${actions}</div>`:''}</div>`;
  if(!dialog.open)dialog.showModal();
 }
-function openItem(id){S.preview=null;S.selected=id;renderDetail();dialog.scrollTop=0}
+function openItem(id){S.modifierPicker=null;S.preview=null;S.selected=id;renderDetail();dialog.scrollTop=0}
 async function openBlueprint(id){
  if(!isDM()||S.tab!=='crew'||S.dmView!=='blueprints'||!S.blueprints.some(b=>b.id===id))return;
  const preview=await rpc('preview_blueprint',{p_team:S.member.team_id,p_blueprint:id});
  if(!isDM()||S.tab!=='crew'||S.dmView!=='blueprints')return;
- S.preview=preview;S.selected=null;renderDetail();dialog.scrollTop=0;
+ S.modifierPicker=null;S.preview=preview;S.selected=null;renderDetail();dialog.scrollTop=0;
 }
 function closeTransferredItem(){
- S.card='';clearUrl('card');S.selected=null;S.preview=null;
+ S.card='';clearUrl('card');S.selected=null;S.preview=null;S.modifierPicker=null;
  if(dialog.open)dialog.close();
 }
 async function openCard(raw,stillOpen=()=>true){
@@ -484,7 +520,7 @@ async function openCard(raw,stillOpen=()=>true){
    if(!stillOpen())return;
    if(perItem(id)){S.card=code;openItem(id);return}
  }
- S.card=code;S.selected=null;S.preview=preview;
+ S.card=code;S.selected=null;S.preview=preview;S.modifierPicker=null;
  renderDetail();dialog.scrollTop=0
 }
 let activeScan=null,qrDecoderPromise=null;
@@ -602,7 +638,7 @@ async function startScanCamera(){
 function scanDialog(){
  if(S.busy)return;
  stopScanCamera();
- S.preview=null;S.selected=null;
+ S.preview=null;S.selected=null;S.modifierPicker=null;
  dc.innerHTML=`<div class="detail-header"><h2>Open salvage card</h2><button class="close" data-action="close" aria-label="Close">×</button></div><div class="detail-body scan-body"><div class="scan-camera"><video id="scan-video" autoplay muted playsinline hidden aria-label="Camera preview"></video><p class="muted" id="scan-status" role="status" aria-live="polite">Starting camera…</p><button type="button" class="btn secondary" id="scan-retry" data-action="scan-retry" hidden>Start camera</button></div><label for="scan-code" class="muted small">Or enter a salvage card link or code:</label><form class="scan-form" id="scan-form"><input id="scan-code" name="card" required placeholder="Card URL or code" aria-label="Card URL or code" autocomplete="off" autocapitalize="none" spellcheck="false"><button type="submit" class="btn">View Component</button></form></div>`;
  if(!dialog.open)dialog.showModal();
  dialog.scrollTop=0;
@@ -617,6 +653,31 @@ document.addEventListener('click',e=>{
  const tab=e.target.closest('[data-tab]');if(tab){if(tab.dataset.tab==='crew'&&!isDM())return;S.tab=tab.dataset.tab;S.buildView=false;S.search='';S.filter='all';renderPage();return}
  const b=e.target.closest('[data-action]');if(!b)return;const {action,id,destination}=b.dataset;
  if(action==='open'){openItem(id);return}if(action==='close'){stopScanCamera();dialog.close();return}if(action==='scan'){scanDialog();return}if(action==='scan-retry'){void startScanCamera();return}
+ if(action==='choose-modifier'){
+   const host=perItem(id),slot=Number(b.dataset.slot);
+   if(S.busy||b.disabled||S.preview||!canChooseModifier(host)||!Number.isInteger(slot)||slot<1||slot>modifierSlotCount(effectiveItem(host))||slotOccupant(id,slot))return;
+   S.selected=id;S.modifierPicker={hostId:id,slot};renderDetail();dialog.scrollTop=0;return;
+ }
+ if(action==='back-to-component'){if(!S.busy&&perItem(id))openItem(id);return}
+ if(action==='assign-modifier'){
+   if(S.busy||b.disabled||!S.modifierPicker)return;
+   const {hostId,slot}=S.modifierPicker,host=perItem(hostId);
+   if(!availableModifiers(host).some(x=>x.id===id)||slotOccupant(hostId,slot)){perform(()=>refresh());return;}
+   b.disabled=true;perform(async()=>{try{
+     await rpc('assign_modifier',{p_team:S.member.team_id,p_modifier:id,p_device:hostId,p_slot:slot});
+     S.modifierPicker=null;await refresh();if(dialog.open&&S.selected===hostId)renderDetail();toast('Modifier attached.');
+   }catch(err){await refresh().catch(()=>{});throw err}finally{if(b.isConnected)b.disabled=false}});return;
+ }
+ if(action==='remove-modifier'){
+   const modifier=perItem(id),hostId=modifier?.parent_component_id;
+   if(S.busy||b.disabled||modifier?.state!=='attached'||!hostId||!['storage','workshop'].includes(destination))return;
+   b.disabled=true;perform(async()=>{try{
+     await rpc('move_component',{p_team:S.member.team_id,p_component:id,p_destination:destination});
+     await refresh(false);
+     renderPage();if(dialog.open&&S.selected===id&&perItem(hostId))openItem(hostId);else if(dialog.open&&S.selected===id)renderDetail();
+     toast('Modifier returned to '+labelize(destination)+'.');
+   }catch(err){await refresh().catch(()=>{});throw err}finally{if(b.isConnected)b.disabled=false}});return;
+ }
  if(action==='rename-hulk'){editHulkName();return}if(action==='cancel-rename'){cancelHulkName();return}
  if(action==='refresh-crew'){if(isDM())perform(()=>refresh());return}
  if(action==='view-blueprint'){
@@ -711,7 +772,6 @@ document.addEventListener('submit',e=>{
  else if(f.id==='scan-form'){e.preventDefault();showScannedCard(new FormData(f).get('card'),f)}
  else if(f.id==='hulk-name-form'){e.preventDefault();void saveHulkName(f)}
 
- else if(f.id==='attach-form'){e.preventDefault();const device=new FormData(f).get('device'),id=f.dataset.id;perform(async()=>{await rpc('attach_modifier',{p_team:S.member.team_id,p_modifier:id,p_device:device});closeTransferredItem();await refresh();toast('Modifier attached.')})}
 });
 document.addEventListener('input',e=>{if(e.target.id==='search'){S.search=e.target.value;renderPage()}if(e.target.id==='hulk-name-input')e.target.setCustomValidity('')});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&e.target.id==='hulk-name-input'){e.preventDefault();cancelHulkName()}});
@@ -755,7 +815,7 @@ document.addEventListener('change',e=>{
    });
  }
 });
-dialog.addEventListener('close',()=>{stopScanCamera();S.selected=null;S.preview=null;});
+dialog.addEventListener('close',()=>{stopScanCamera();S.selected=null;S.preview=null;S.modifierPicker=null;});
 window.addEventListener('pagehide',stopScanCamera);
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&activeScan){stopScanCamera();scanStatus('Camera paused. Start it again to continue scanning.',true)}});
 
