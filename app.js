@@ -1,9 +1,9 @@
-import {categoryInfo,labelize,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,flatTireProfile,componentTraits,overviewTraits,missingWorkMaterials,resourceList} from './model.js?v=0c473197';
+import {categoryInfo,labelize,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,flatTireProfile,componentTraits,overviewTraits,missingWorkMaterials,resourceList} from './model.js?v=b8eaf1ef';
 
 const SUPABASE_URL='https://ldvphdtvuwemmnolnsjy.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY='sb_publishable_KX1j-PNq_AylKzphq_YCUQ_uzAHvJMR';
 const app=document.querySelector('#app'), tabs=document.querySelector('#tabs'), dialog=document.querySelector('#detail'), dc=document.querySelector('#detail-content'), conn=document.querySelector('#connection'), toastEl=document.querySelector('#toast');
-const S={api:null,team:null,member:null,userId:null,crew:[],blueprints:[],buildView:false,dmView:'crew',items:[],projects:[],tab:'overview',selected:null,preview:null,filter:'all',search:'',busy:false,live:false,channel:null,refreshTimer:null,invite:readInvite(),card:readCard()};
+const S={api:null,team:null,member:null,userId:null,crew:[],blueprints:[],salvageQuotes:{},buildView:false,dmView:'crew',items:[],projects:[],tab:'overview',selected:null,preview:null,filter:'all',search:'',busy:false,live:false,channel:null,refreshTimer:null,invite:readInvite(),card:readCard()};
 const memberFields='team_id,user_id,role,display_name,can_pilot,can_engineer';
 const isDM=(m=S.member)=>m?.role==='dm';
 const canPilot=(m=S.member)=>isDM(m)||m?.can_pilot===true;
@@ -45,19 +45,20 @@ async function refresh(render=true){
  if(!S.member)return;
  const tid=S.member.team_id;
  const previous=perItem(S.selected);
- const [teamRes,itemRes,memberRes,blueprints]=await Promise.all([
+ const [teamRes,itemRes,memberRes,blueprints,salvageQuotes]=await Promise.all([
    S.api.from('teams').select('*').eq('id',tid).single(),
    S.api.from('components').select('*,definition:component_definitions(*)').eq('team_id',tid).order('created_at'),
    S.api.from('team_members').select(memberFields).eq('team_id',tid).eq('user_id',S.userId).single(),
-   rpc('list_blueprints',{p_team:tid})
+   rpc('list_blueprints',{p_team:tid}),
+   rpc('list_salvage_quotes',{p_team:tid})
  ]);
  const member=requireResult(memberRes);
  const crew=isDM(member)?requireResult(await S.api.from('team_members').select(memberFields).eq('team_id',tid).order('created_at')):[];
  const team=requireResult(teamRes),items=requireResult(itemRes)??[];
  const ids=items.map(x=>x.id);
  const projects=ids.length?requireResult(await S.api.from('construction_projects').select('*').in('component_id',ids).order('created_at')):[];
- S.team=team;S.member=member;S.crew=crew??[];S.blueprints=blueprints??[];S.items=items;S.projects=projects??[];
- if(render){if(dialog.open&&previous?.state==='building'&&perItem(previous.id)?.state==='workshop')closeTransferredItem();renderPage();if(dialog.open&&!S.preview&&S.selected&&!dialog.contains(document.activeElement?.closest('form')))renderDetail();}
+ S.team=team;S.member=member;S.crew=crew??[];S.blueprints=blueprints??[];S.salvageQuotes=salvageQuotes??{};S.items=items;S.projects=projects??[];
+ if(render){if(dialog.open&&previous&&((previous.state==='building'&&perItem(previous.id)?.state==='workshop')||(previous.state==='workshop'&&perItem(previous.id)?.state==='salvaged')))closeTransferredItem();renderPage();if(dialog.open&&!S.preview&&S.selected&&!dialog.contains(document.activeElement?.closest('form')))renderDetail();}
 }
 function subscribe(){
  if(S.channel)S.api.removeChannel(S.channel);
@@ -376,6 +377,18 @@ function projectCard(p,canWork){
  }).join('')}</div>${missing.length?`<p class="work-shortage" role="status">Not enough ${esc(resourceList(missing))}${halfAffordable?'<small>Failure is still available at half cost.</small>':''}</p>`:''}`:'';
  return `<article class="project ${done?'is-complete':p.action_type==='repair'?'is-damaged':'is-optional'}"><div class="project-head"><h3>${esc(p.name)}</h3><span class="badge ${done?'complete':p.action_type==='repair'?'damage':''}">${done?'Complete':p.action_type==='fabricate'?'Construction':labelize(p.action_type)}</span></div><p class="muted small">${changes||esc(p.description)}</p><div class="costs"><span class="cost-label">Per attempt</span>${material}</div><div class="progressbar"><span style="width:${percent}%"></span></div><div class="status-line"><span>${Math.min(n(p.progress),n(p.required_progress))} / ${n(p.required_progress)} Progress</span></div>${controls}</article>`
 }
+function salvageReward(yielded){
+ return [['Scrap',yielded?.scrap],['Oil',yielded?.oil],['Conduit Crystals',yielded?.conduit_crystals]].filter(([,v])=>n(v)>0).map(([name,v])=>n(v)+' '+name).join(', ');
+}
+function salvagePanel(item){
+ const q=S.salvageQuotes[item.id];
+ const outcomes=[['nat1','Nat 1','bad'],['failure','Failure','bad'],['success','Success','good'],['nat20','Nat 20','great']];
+ const disabled=!q?.configured||q.blocked;
+ const reason=q?.blocked?'Detach all modifiers before salvaging.':!q?.configured?'Salvage values have not been configured.':'';
+ return `<article class="project salvage-project"><div class="project-head"><h3>Salvage</h3>${q?.dc?`<span class="badge">DC ${n(q.dc)}</span>`:''}</div><p class="muted small">Permanently dismantles this component. Upgrades yield nothing. All results destroy the component.</p>
+ ${q?.repairs_needed?`<p class="muted small">Failure penalty: −${n(q.repairs_needed)} Scrap (${n(q.repairs_needed)} outstanding repair${q.repairs_needed===1?'':'s'}).</p>`:''}
+ <div class="work-results" role="group" aria-label="Salvage check result">${outcomes.map(([key,label,style])=>`<button type="button" class="work-result ${style}" data-action="salvage-result" data-id="${esc(item.id)}" data-outcome="${key}"${disabled?' disabled':''}><strong>${label}</strong><small>${q?.configured?esc(salvageReward(q.outcomes[key])||'No resources'):'—'}</small></button>`).join('')}</div>${reason?`<p class="work-shortage" role="status">${esc(reason)}</p>`:''}</article>`;
+}
 function renderDetail(){
  const item=S.preview?.component??perItem(S.selected);if(!item){dialog.close();return}
  const previews=!!S.preview, projects=previews?S.preview.projects??[]:ownProjects(item.id);
@@ -419,7 +432,7 @@ function renderDetail(){
  <div class="salvage-hero">${image?`<img src="${esc(image)}" alt="${esc(c.name)}">`:`<div class="salvage-art-pending"><span aria-hidden="true">${esc(cat[1])}</span><small>Artwork pending</small></div>`}</div>
  <div class="detail-body salvage-body">
  <header class="salvage-heading"><h2>${esc(title)}</h2><div class="salvage-state">${esc(meta.location)} <span class="status-dash">–</span> <strong class="condition ${meta.building?'building':meta.damaged?'damaged':'ready'}">${meta.condition}</strong></div><div class="detail-label">${esc(cat[0]+' · '+labelize(c.subcategory)+(isModifier?' · Modifier':''))}</div></header>
- <div class="detail-info salvage-stats">${stats.join('')}</div>
+ ${item.state==='salvaged'?'<p class="salvage-destroyed">This component has been permanently destroyed and can no longer be used or collected.</p>':`<div class="detail-info salvage-stats">${stats.join('')}</div>
  ${!previews&&effectiveState(item)==='installed'&&c.category==='movement'&&c.base_energy_cost!=null?'<p class="muted small">Movement uses the combined energy cost shown on the Overview.</p>':''}
  ${renderTraits(c,meta)}
  ${previews&&item.state==='unclaimed'?salvageBundleView(item):''}
@@ -428,6 +441,7 @@ function renderDetail(){
  ${c.description&&!c.description.startsWith('Prototype')?`<p class="muted salvage-description">${esc(c.description)}</p>`:''}
  ${workProjects.length?`<div><h3>${item.state==='building'?'Construction':'Repairs & upgrades'}</h3>${workProjects.map(p=>projectCard(p,!previews&&['workshop','building'].includes(item.state))).join('')}</div>`:''}
  ${['workshop','building'].includes(item.state)&&projects.some(p=>['available','in_progress'].includes(p.status))?'<p class="footer-note">Roll your construction check at the table, then select its result. Each attempt spends the listed materials (Failure spends half of each, rounded down).</p>':''}
+ ${!previews&&item.state==='workshop'?salvagePanel(item):''} `}
  </div>${actions?`<div class="salvage-actions${previews&&item.state==='unclaimed'?' discover-actions':''} actions">${actions}</div>`:''}</div>`;
  if(!dialog.open)dialog.showModal();
 }
@@ -625,6 +639,24 @@ document.addEventListener('click',e=>{
          toast(gain?'Collected '+gain+'. Component left unclaimed.':'No resources remaining on this card.');
        }
      }finally{buttons.forEach(([x,wasDisabled])=>{if(x.isConnected)x.disabled=wasDisabled})}
+   });return;
+ }
+ if(action==='salvage-result'){
+   if(S.busy||b.disabled)return;
+   const item=perItem(id),outcome=b.dataset.outcome,q=S.salvageQuotes[id];
+   if(item?.state!=='workshop'||!q?.configured||q.blocked||!q.outcomes[outcome])return;
+   const yieldText=salvageReward(q.outcomes[outcome])||'no resources';
+   const warning=item.definition?.subcategory==='engine'?' This is your registered engine.':'';
+   if(!window.confirm('Permanently salvage '+cName(item)+'?'+warning+' Expected recovery: '+yieldText+'. All upgrades will be lost. This cannot be undone.'))return;
+   const buttons=[...document.querySelectorAll('[data-action="salvage-result"]')];buttons.forEach(x=>x.disabled=true);
+   perform(async()=>{
+     try{
+       const r=await rpc('salvage_component',{p_team:S.member.team_id,p_component:id,p_outcome:outcome});
+       closeTransferredItem();
+       toast('Salvaged '+r.name+'. '+(salvageReward(r)?'Recovered '+salvageReward(r)+'.':'No resources recovered.'));
+       await refresh();
+     }catch(err){await refresh().catch(()=>{});throw err}
+     finally{buttons.forEach(x=>{if(x.isConnected)x.disabled=false})}
    });return;
  }
  if(action==='record-result'){

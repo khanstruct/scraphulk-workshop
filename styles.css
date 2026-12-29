@@ -231,3 +231,9 @@
 .blueprint-card>.btn{margin-top:auto}
 .blueprint-manager-row .crew-toggle{min-width:68px}
 @media(max-width:660px){.blueprint-grid{grid-template-columns:1fr}.inventory-toolbar-actions{width:100%}.inventory-toolbar-actions .btn{flex:1 1 130px}}
+
+/* Destructive salvage operation */
+.salvage-project{background:#3a2926;border-color:#b4776a;margin-top:18px}
+.salvage-project .project-head>.badge{color:#ffd2c6;border-color:#bd8077}
+.salvage-project .work-result small{white-space:normal;overflow-wrap:anywhere}
+.salvage-destroyed{color:#f2ada1;padding:12px;border:1px solid #b4776a;border-radius:8px;background:#3a2926}
