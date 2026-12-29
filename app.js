@@ -191,9 +191,9 @@ function statBlockActions(){
  });
  return `<section class="hulk-traits hulk-actions"><h2>Actions</h2><div class="hulk-trait-list">${rows.join('')||'<p class="muted">No mounted attack or action components.</p>'}</div></section>`;
 }
-function hulkCore(label,value,tone='neutral',cost=null,baseCost=null){
+function hulkCore(label,value,tone='neutral',cost=null,baseCost=null,note=''){
  const energy=cost==null?'':` <span class="value-negative" style="white-space:nowrap" title="Movement energy: ${esc(baseCost)} base − engine efficiency (minimum 1)" aria-label="${esc(cost)} Energy per Movement action">⚡︎ ${esc(cost)}</span>`;
- return `<div class="hulk-core-stat"><dt>${esc(label)}${energy}</dt><dd class="value-${esc(tone)}">${esc(value)}</dd></div>`;
+ return `<div class="hulk-core-stat"><dt>${esc(label)}${energy}</dt><dd class="value-${esc(tone)}">${esc(value)}${note?`<small style="display:block;margin-top:6px;color:var(--muted);font:400 11px/1.3 system-ui,sans-serif">${esc(note)}</small>`:''} </dd></div>`;
 }
 function hulkSpec(label,value,tone='neutral',note=''){
  return `<div class="hulk-spec"><dt>${esc(label)}</dt><dd><span class="value-${esc(tone)}">${esc(value)}</span>${note?`<small>${esc(note)}</small>`:''}</dd></div>`;
@@ -206,7 +206,7 @@ function renderOverview(){
  return `<div class="toolbar"><div><h1>Scraphulk Overview</h1></div>${btn('Open salvage card','scan','','secondary')}</div>
  <article class="hulk-statblock">
  <header class="hulk-statblock-header"><div><h2>${esc(S.team.name)}</h2><p class="muted">Day ${n(S.team.tournament_day)}${S.team.is_prototype?' · Prototype':''}</p></div></header>
- <dl class="hulk-core">${hulkCore('Armor Class',o.ac??'—',o.ac==null?'neutral':'positive')}${hulkCore('Hit Points',o.hp,'positive')}${hulkCore('Movement',o.speed+' ft.',o.speed?'positive':'negative',o.movementEnergy,o.movementBaseEnergy)}</dl>
+ <dl class="hulk-core">${hulkCore('Armor Class',o.ac??'—',o.ac==null?'neutral':'positive')}${hulkCore('Hit Points',o.hp,'positive')}${hulkCore('Movement',o.speed+' ft.',o.speed?'positive':'negative',o.movementEnergy,o.movementBaseEnergy,'Base Speed + 5 ft. for every full 5 Torque above Total Weight')}</dl>
  <dl class="hulk-specs">
  ${hulkSpec('Chassis Load',o.load+' / '+(o.capacity??'—'),loaded?'negative':'neutral')}
  ${hulkSpec('Total Weight',o.weight,o.weight?'negative':'neutral')}
