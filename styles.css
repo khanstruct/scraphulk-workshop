@@ -150,3 +150,17 @@
 .discover-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .discover-actions .btn{width:100%;min-width:0;white-space:normal;text-align:center}
 @media(max-width:400px){.resource-adjust{grid-template-columns:minmax(0,1fr) 28px;padding:6px;gap:3px}.resource-amount span{font-size:10px}.resource-arrows button{min-height:34px}.resource-amount strong{font-size:21px}.discover-actions .btn{font-size:13px;padding:8px 5px}}
+
+/* Project state: required repair, optional upgrade, or completed work. */
+.project.is-damaged{background:#472b29;border-color:#b6776e}
+.project.is-optional{background:#423a23;border-color:#b5a15c}
+.project.is-complete{background:#294332;border-color:#75a47c}
+.project.is-damaged .project-head>.badge{color:#ffd2c6;border-color:#bd8077}
+.project.is-optional .project-head>.badge{color:#f5dfa0;border-color:#b5a15c}
+.project.is-complete .project-head>.badge{color:#c0e6c2;border-color:#75a47c}
+.project.is-damaged .progressbar{background:#65433e}
+.project.is-damaged .progressbar span{background:#e5a69a}
+.project.is-optional .progressbar{background:#605332}
+.project.is-optional .progressbar span{background:#dfc27b}
+.project.is-complete .progressbar{background:#3c5841}
+.project.is-complete .progressbar span{background:#a7caa7}
