@@ -411,7 +411,8 @@ function renderDetail(){
  const meta=cardPresentation(item,projects,S.items);
  if(blueprint){meta.location='Blueprint';meta.condition=S.preview.enabled?'Available':'Locked';meta.damaged=!S.preview.enabled;}
  const title=(meta.upgraded?'Upgraded ':'')+c.name;
- const workProjects=projects.filter(p=>!(item.source_region==='Workshop'&&item.state!=='building'&&p.action_type==='fabricate'&&p.status==='completed'));
+ // Fabrication recipes belong only to blueprint previews and active builds, never salvage cards.
+ const workProjects=projects.filter(p=>p.action_type!=='fabricate'||blueprint||(!previews&&item.state==='building'));
  const isModifier=c.kind==='modifier', stats=[salvageStat('Weight',c.weight,meta,['weight'],valuePolarity('weight',c.weight)),salvageStat('HP',`+${c.hp}`,meta,['hp'],valuePolarity('hp',c.hp))];
  if(c.base_energy_cost!=null){
    const mounted=!previews&&effectiveState(item)==='installed';
@@ -455,7 +456,7 @@ function renderDetail(){
  ${attached.length?`<div><h3>Attached modifiers</h3>${attached.map(a=>`<div class="attachment-row"><span>${esc(cName(a))}</span>${btn('View','open',a.id,'ghost small')}</div>`).join('')}</div>`:''}
  ${c.description&&!c.description.startsWith('Prototype')?`<p class="muted salvage-description">${esc(c.description)}</p>`:''}
  ${blueprint?`<div><h3>Construction</h3>${workProjects.filter(p=>p.action_type==='fabricate').map(p=>projectCard(p,false)).join('')}</div>${workProjects.some(p=>p.action_type==='upgrade')?`<div><h3>Available upgrades</h3>${workProjects.filter(p=>p.action_type==='upgrade').map(p=>projectCard(p,false)).join('')}</div>`:''}`:workProjects.length?`<div><h3>${item.state==='building'?'Construction':'Repairs & upgrades'}</h3>${workProjects.map(p=>projectCard(p,!previews&&['workshop','building'].includes(item.state))).join('')}</div>`:''}
- ${['workshop','building'].includes(item.state)&&projects.some(p=>['available','in_progress'].includes(p.status))?'<p class="footer-note">Roll your construction check at the table, then select its result. Each attempt spends the listed materials (Failure spends half of each, rounded down).</p>':''}
+ ${['workshop','building'].includes(item.state)&&workProjects.some(p=>['available','in_progress'].includes(p.status))?'<p class="footer-note">Roll your construction check at the table, then select its result. Each attempt spends the listed materials (Failure spends half of each, rounded down).</p>':''}
  ${!previews&&item.state==='workshop'?salvagePanel(item):''} `}
  </div>${actions?`<div class="salvage-actions${previews&&item.state==='unclaimed'?' discover-actions':''} actions">${actions}</div>`:''}</div>`;
  if(!dialog.open)dialog.showModal();
