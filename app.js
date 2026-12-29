@@ -149,6 +149,48 @@ function statBlockTraits(){
  if(otherTires.length)rows.push(`<article class="hulk-trait"><p><strong class="hulk-trait-name">Tire condition.</strong></p>${otherTires.map(c=>tireCheckboxes(c,tireName(c))).join('')}</article>`);
  return `<section class="hulk-traits"><h2>Traits</h2><div class="hulk-trait-list">${rows.join('')||'<p class="muted">No active component traits.</p>'}</div></section>`;
 }
+// Attacks use effective mounted component stats, including completed projects and attached modifiers.
+function actionDamage(stats){
+ const count=Number(stats.damage_dice_count),sides=Number(stats.damage_die_sides),bonus=Number(stats.damage_bonus)||0;
+ if(!(count>0&&sides>0))return stats.damage!=null&&Number.isFinite(Number(stats.damage))?String(stats.damage):null;
+ return count+'d'+sides+(bonus>0?' + '+bonus:bonus<0?' − '+Math.abs(bonus):'');
+}
+function overviewActions(items,projects){
+ const mounted=mountedComponents(items,projects).filter(c=>c.kind!=='modifier');
+ const efficiency=n(mounted.find(c=>c.category==='power'&&c.subcategory==='engine')?.stats.efficiency);
+ const weapons=mounted.filter(c=>c.is_functional!==false&&(['melee','ranged'].includes(c.category)||typeof c.stats.action_description==='string'&&c.stats.action_description.trim()));
+ const actions=weapons.map(c=>{
+   const s=c.stats,name=String(s.action_name??c.name);
+   const result={id:c.id,name,cost:energyCost(c.base_energy_cost,efficiency)};
+   if(typeof s.action_description==='string'&&s.action_description.trim())return {...result,custom:s.action_description.trim()};
+   const spell=c.subcategory==='spell'||c.subcategory==='spell_attack'||String(s.attack_type??'').toLowerCase().includes('spell');
+   const type=s.attack_type?labelize(s.attack_type):((c.category==='melee'?'Melee':'Ranged')+' '+(spell?'Spell':'Weapon')+' Attack');
+   const melee=type.toLowerCase().includes('melee');
+   const isSpell=type.toLowerCase().includes('spell');
+   const range=Number(s.range_ft)||0,explicitLong=Number(s.long_range_ft)||0;
+   const long=explicitLong>0?Math.max(range,explicitLong):isSpell?0:range*2;
+   const distance=melee?'reach '+(Number(s.reach_ft)||5)+' ft.':range>0?'range '+range+(long>range?'/'+long:'')+' ft.':'range —';
+   const hitBonus=s.attack_bonus==null||!Number.isFinite(Number(s.attack_bonus))?'—':Number(s.attack_bonus)>=0?'+'+Number(s.attack_bonus):'−'+Math.abs(Number(s.attack_bonus));
+   const target=String(s.target_text??'one target').trim().replace(/\\.$/,'');
+   const dice=actionDamage(s);
+   const damageType=String(s.damage_type??'').trim().toLowerCase();
+   return {...result,type,details:hitBonus+' to hit, '+distance+', '+target+'.',damage:dice==null?null:dice+(damageType?' '+damageType:'')+' damage.'};
+ });
+ const totals=new Map(),seen=new Map();
+ for(const a of actions)totals.set(a.name,(totals.get(a.name)??0)+1);
+ return actions.map(a=>{
+   const index=(seen.get(a.name)??0)+1;seen.set(a.name,index);
+   return {...a,name:a.name+(totals.get(a.name)>1?' #'+index:'')};
+ });
+}
+function statBlockActions(){
+ const actions=overviewActions(S.items,S.projects);
+ const rows=actions.map(a=>{
+   const energy=`<strong class="value-negative" style="white-space:nowrap" title="Adjusted Energy cost" aria-label="${a.cost==null?'Unconfigured':esc(a.cost)} Energy">⚡︎ ${esc(a.cost??'—')}</strong>`;
+   return `<article class="hulk-trait"><p>${energy} <strong><em>${esc(a.name)}.</em></strong> ${a.custom?esc(a.custom):`<em>${esc(a.type)}:</em> ${esc(a.details)}${a.damage?' <em>Hit:</em> '+esc(a.damage):''}`}</p></article>`;
+ });
+ return `<section class="hulk-traits hulk-actions"><h2>Actions</h2><div class="hulk-trait-list">${rows.join('')||'<p class="muted">No mounted attack or action components.</p>'}</div></section>`;
+}
 function hulkCore(label,value,tone='neutral',cost=null,baseCost=null){
  const energy=cost==null?'':` <span class="value-negative" style="white-space:nowrap" title="Movement energy: ${esc(baseCost)} base − engine efficiency (minimum 1)" aria-label="${esc(cost)} Energy per Movement action">⚡︎ ${esc(cost)}</span>`;
  return `<div class="hulk-core-stat"><dt>${esc(label)}${energy}</dt><dd class="value-${esc(tone)}">${esc(value)}</dd></div>`;
@@ -176,6 +218,7 @@ function renderOverview(){
  </dl>
  ${o.warnings.length?`<div class="warnings"><ul>${o.warnings.map(w=>'<li>'+esc(w)+'</li>').join('')}</ul></div>`:''}
  ${statBlockTraits()}
+ ${statBlockActions()}
  </article>
  <div class="section-head"><h2>Installed components</h2><span class="muted">${installed.length} devices</span></div>${listCards(installed,'Nothing installed. Add a component from the Workshop.')}`;
 }
