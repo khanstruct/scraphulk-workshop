@@ -311,7 +311,7 @@ function renderDetail(){
   btn('Send to Storage','claim',item.card_token,'','')+
   btn('Take Resources Only','resources-only',item.card_token,'secondary',salvageBundle(item).length?'':'disabled'):
   `<span class="badge complete">Already claimed · ${esc(labelize(item.state))}</span>`;
- else if(item.state==='storage')actions=btn('Move to Workshop','move',item.id,'','data-destination="workshop"');
+ else if(item.state==='storage')actions=btn('Send to Workshop','move',item.id,'','data-destination="workshop"');
  else if(item.state==='installed')actions=btn('Send to Workshop','move',item.id,'secondary','data-destination="workshop"')+btn('Send to Storage','move',item.id,'secondary','data-destination="storage"');
  else if(item.state==='attached')actions=btn('Detach to Workshop','move',item.id,'secondary','data-destination="workshop"')+btn('Detach to Storage','move',item.id,'secondary','data-destination="storage"');
  else if(item.state==='workshop'){
@@ -337,6 +337,10 @@ function renderDetail(){
  if(!dialog.open)dialog.showModal();
 }
 function openItem(id){S.preview=null;S.selected=id;renderDetail();dialog.scrollTop=0}
+function closeTransferredItem(){
+ S.card='';clearUrl('card');S.selected=null;S.preview=null;
+ if(dialog.open)dialog.close();
+}
 async function openCard(raw){
  const code=parseCode(String(raw).trim(),'card');if(!code)throw new Error('Enter a valid card code or scan the printed QR code.');
  S.card=code;S.selected=null;S.preview=await rpc('preview_card',{p_team:S.member.team_id,p_card:code});
@@ -379,9 +383,8 @@ document.addEventListener('click',e=>{
        const result=await rpc('collect_salvage',{p_team:S.member.team_id,p_card:id,p_take_component:takeComponent});
        const gain=collectedResourceText(result);
        if(result.claimed){
-         S.card='';clearUrl('card');S.preview=null;S.selected=result.component_id;S.tab='storage';
+         closeTransferredItem();
          await refresh();
-         if(dialog.open)renderDetail();
          toast((takeComponent?'Component added to Storage.':'Component is already in your inventory.')+(gain?' Collected '+gain+'.':''));
        }else{
          await refresh();
@@ -411,13 +414,13 @@ document.addEventListener('click',e=>{
      }finally{buttons.forEach(([x,wasDisabled])=>{if(x.isConnected)x.disabled=wasDisabled})}
    });return;
  }
- if(action==='move')perform(async()=>{await rpc('move_component',{p_team:S.member.team_id,p_component:id,p_destination:destination});await refresh();renderDetail();toast('Moved to '+labelize(destination)+'.')});
+ if(action==='move')perform(async()=>{await rpc('move_component',{p_team:S.member.team_id,p_component:id,p_destination:destination});closeTransferredItem();await refresh();toast('Moved to '+(destination==='installed'?'Scraphulk':labelize(destination))+'.')});
 });
 document.addEventListener('submit',e=>{
  const f=e.target;if(f.id==='join-form'){e.preventDefault();const submit=f.querySelector('button');submit.disabled=true;perform(async()=>{try{await join(f)}catch(x){showJoin(niceError(x));throw x}finally{submit.disabled=false}})}
  else if(f.id==='scan-form'){e.preventDefault();const value=new FormData(f).get('card');perform(()=>openCard(value))}
 
- else if(f.id==='attach-form'){e.preventDefault();const device=new FormData(f).get('device'),id=f.dataset.id;perform(async()=>{await rpc('attach_modifier',{p_team:S.member.team_id,p_modifier:id,p_device:device});await refresh();S.selected=device;renderDetail();toast('Modifier attached.')})}
+ else if(f.id==='attach-form'){e.preventDefault();const device=new FormData(f).get('device'),id=f.dataset.id;perform(async()=>{await rpc('attach_modifier',{p_team:S.member.team_id,p_modifier:id,p_device:device});closeTransferredItem();await refresh();toast('Modifier attached.')})}
 });
 document.addEventListener('input',e=>{if(e.target.id==='search'){S.search=e.target.value;renderPage()}});
 document.addEventListener('change',e=>{
