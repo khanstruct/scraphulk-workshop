@@ -1,4 +1,4 @@
-import {categoryInfo,labelize,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,flatTireProfile,componentTraits,overviewTraits,missingWorkMaterials,resourceList} from './model.js?v=a9e450c5';
+import {categoryInfo,labelize,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,flatTireProfile,componentTraits,overviewTraits,missingWorkMaterials,resourceList} from './model.js?v=8b04f30b';
 
 const SUPABASE_URL='https://ldvphdtvuwemmnolnsjy.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY='sb_publishable_KX1j-PNq_AylKzphq_YCUQ_uzAHvJMR';
@@ -205,7 +205,7 @@ function renderOverview(){
  const loaded=o.capacity!==null&&o.load>o.capacity,underpowered=o.weight>o.torque;
  return `<div class="toolbar"><div><h1>Scraphulk Overview</h1></div>${btn('Open salvage card','scan','','secondary')}</div>
  <article class="hulk-statblock">
- <header class="hulk-statblock-header"><div><h2>${esc(S.team.name)}</h2><p class="muted">Day ${n(S.team.tournament_day)}${S.team.is_prototype?' · Prototype':''}</p></div></header>
+ <header class="hulk-statblock-header"><div><h2>${esc(S.team.name)}</h2>${o.missing.length?`<p class="muted value-negative"><strong>${esc(o.missing.join(' • '))}</strong></p>`:''}</div></header>
  <dl class="hulk-core">${hulkCore('Armor Class',o.ac??'—',o.ac==null?'neutral':'positive')}${hulkCore('Hit Points',o.hp,'positive')}${hulkCore('Movement',o.speed+' ft.',o.speed?'positive':'negative',o.movementEnergy,o.movementBaseEnergy,'Base Speed + 5 ft. for every full 5 Torque above Total Weight')}</dl>
  <dl class="hulk-specs">
  ${hulkSpec('Chassis Load',o.load+' / '+(o.capacity??'—'),loaded?'negative':'neutral')}
