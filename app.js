@@ -205,7 +205,7 @@ function renderOverview(){
  const loaded=o.capacity!==null&&o.load>o.capacity,underpowered=o.weight>o.torque;
  return `<div class="toolbar"><div><h1>Scraphulk Overview</h1></div>${btn('Open salvage card','scan','','secondary')}</div>
  <article class="hulk-statblock">
- <header class="hulk-statblock-header"><div><h2>${esc(S.team.name)}</h2>${o.missing.length?`<p class="muted value-negative"><strong>${esc(o.missing.join(' • '))}</strong></p>`:''}</div></header>
+ <header class="hulk-statblock-header"><div><div class="hulk-name-row"><h2>${esc(S.team.name)}</h2><button class="hulk-name-edit" type="button" data-action="rename-hulk" aria-label="Edit Scraphulk name" title="Edit Scraphulk name">✎</button></div>${o.missing.length?`<p class="muted value-negative"><strong>${esc(o.missing.join(' • '))}</strong></p>`:''}</div></header>
  ${hasMounted('engine')?`<dl class="hulk-core">${hulkCore('Armor Class',o.ac??'—',o.ac==null?'neutral':'positive')}${hulkCore('Hit Points',o.hp,'positive')}${hulkCore('Movement',o.speed+' ft.',o.speed?'positive':'negative',o.movementEnergy,o.movementBaseEnergy,'Base Speed + 5 ft. for every full 5 Torque above Total Weight')}</dl>
  <dl class="hulk-specs">
  ${hulkSpec('Chassis Load',o.load+' / '+(o.capacity??'—'),loaded?'negative':'neutral')}
@@ -229,9 +229,45 @@ function renderInventory(){
 }
 function renderPage(){
  if(!S.team)return;
+ // Leave an active name editor intact during real-time inventory updates.
+ if(S.tab==='overview'&&app.querySelector('#hulk-name-form'))return;
  const old=document.activeElement?.id==='search'?[document.activeElement.selectionStart,document.activeElement.selectionEnd]:null;
  app.innerHTML=S.tab==='overview'?renderOverview():renderInventory();tabs.querySelectorAll('button').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===S.tab)));
  if(old){const input=document.querySelector('#search');if(input){input.focus();input.setSelectionRange(...old)}}
+}
+function editHulkName(){
+ if(S.busy||S.tab!=='overview'||!S.team)return;
+ const row=app.querySelector('.hulk-name-row');
+ if(!row||row.querySelector('#hulk-name-form'))return;
+ row.innerHTML=`<form class="hulk-name-form" id="hulk-name-form"><input id="hulk-name-input" name="name" type="text" required maxlength="64" inputmode="text" autocapitalize="words" enterkeyhint="done" aria-label="Scraphulk name" value="${esc(S.team.name)}"><button class="btn" type="submit">Save</button><button class="btn secondary" type="button" data-action="cancel-rename">Cancel</button></form>`;
+ const input=row.querySelector('input');
+ // Focus synchronously inside the tap handler so mobile browsers open the keyboard.
+ input.focus();input.select();
+}
+function cancelHulkName(){
+ const form=app.querySelector('#hulk-name-form');
+ if(!form||S.busy)return;
+ form.remove();renderPage();
+}
+async function saveHulkName(form){
+ if(S.busy)return;
+ const input=form.querySelector('input'),name=input.value.trim();
+ if(!name||name.length>64){input.setCustomValidity('Enter a name of 1 to 64 characters.');input.reportValidity();return}
+ input.setCustomValidity('');
+ if(name===S.team.name){cancelHulkName();return}
+ const buttons=[...form.querySelectorAll('button')];
+ buttons.forEach(b=>b.disabled=true);input.readOnly=true;
+ perform(async()=>{
+   try{
+     const team=requireResult(await S.api.from('teams').update({name}).eq('id',S.member.team_id).select('name').single());
+     S.team={...S.team,name:team.name};
+     if(form.isConnected)form.remove();
+     renderPage();toast('Scraphulk renamed.');
+     // Other clients receive the change through the existing teams subscription.
+   }finally{
+     if(form.isConnected){buttons.forEach(b=>b.disabled=false);input.readOnly=false;}
+   }
+ });
 }
 function damageString(s){if(s.damage_dice_count==null||s.damage_die_sides==null)return '—';const b=n(s.damage_bonus);return s.damage_dice_count+'d'+s.damage_die_sides+(b>0?'+'+b:b<0?String(b):'')}
 function effectText(e){
@@ -489,6 +525,7 @@ document.addEventListener('click',e=>{
  const tab=e.target.closest('[data-tab]');if(tab){S.tab=tab.dataset.tab;S.search='';S.filter='all';renderPage();return}
  const b=e.target.closest('[data-action]');if(!b)return;const {action,id,destination}=b.dataset;
  if(action==='open'){openItem(id);return}if(action==='close'){stopScanCamera();dialog.close();return}if(action==='scan'){scanDialog();return}if(action==='scan-retry'){void startScanCamera();return}
+ if(action==='rename-hulk'){editHulkName();return}if(action==='cancel-rename'){cancelHulkName();return}
  if(action==='adjust-resource'){
    if(b.disabled||!S.member)return;
    const team=S.member.team_id,delta=Number(b.dataset.delta);
@@ -544,10 +581,12 @@ document.addEventListener('click',e=>{
 document.addEventListener('submit',e=>{
  const f=e.target;if(f.id==='join-form'){e.preventDefault();const submit=f.querySelector('button');submit.disabled=true;perform(async()=>{try{await join(f)}catch(x){showJoin(niceError(x));throw x}finally{submit.disabled=false}})}
  else if(f.id==='scan-form'){e.preventDefault();showScannedCard(new FormData(f).get('card'),f)}
+ else if(f.id==='hulk-name-form'){e.preventDefault();void saveHulkName(f)}
 
  else if(f.id==='attach-form'){e.preventDefault();const device=new FormData(f).get('device'),id=f.dataset.id;perform(async()=>{await rpc('attach_modifier',{p_team:S.member.team_id,p_modifier:id,p_device:device});closeTransferredItem();await refresh();toast('Modifier attached.')})}
 });
-document.addEventListener('input',e=>{if(e.target.id==='search'){S.search=e.target.value;renderPage()}});
+document.addEventListener('input',e=>{if(e.target.id==='search'){S.search=e.target.value;renderPage()}if(e.target.id==='hulk-name-input')e.target.setCustomValidity('')});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&e.target.id==='hulk-name-input'){e.preventDefault();cancelHulkName()}});
 document.addEventListener('change',e=>{
  if(e.target.id==='filter'){S.filter=e.target.value;renderPage();return}
  const input=e.target;
