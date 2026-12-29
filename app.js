@@ -346,19 +346,140 @@ function closeTransferredItem(){
  S.card='';clearUrl('card');S.selected=null;S.preview=null;
  if(dialog.open)dialog.close();
 }
-async function openCard(raw){
+async function openCard(raw,stillOpen=()=>true){
  const code=parseCode(String(raw).trim(),'card');if(!code)throw new Error('Enter a valid card code or scan the printed QR code.');
- S.card=code;S.selected=null;S.preview=await rpc('preview_card',{p_team:S.member.team_id,p_card:code});
+ const preview=await rpc('preview_card',{p_team:S.member.team_id,p_card:code});
+ if(!stillOpen())return;
  // The same physical QR opens the live component once it is claimed.
- if(S.preview.component?.state!=='unclaimed'&&S.preview.component?.team_id===S.member.team_id){
-   const id=S.preview.component.id;
+ if(preview.component?.state!=='unclaimed'&&preview.component?.team_id===S.member.team_id){
+   const id=preview.component.id;
    await refresh(false);
-   if(perItem(id)){openItem(id);return}
+   if(!stillOpen())return;
+   if(perItem(id)){S.card=code;openItem(id);return}
  }
+ S.card=code;S.selected=null;S.preview=preview;
  renderDetail();dialog.scrollTop=0
 }
+let activeScan=null,qrDecoderPromise=null;
+function scanStatus(message,retry=false){
+ const status=dc.querySelector('#scan-status'),button=dc.querySelector('#scan-retry');
+ if(status&&status.textContent!==message)status.textContent=message;
+ if(button)button.hidden=!retry;
+}
+function stopScanCamera(){
+ const s=activeScan;activeScan=null;
+ if(!s)return;
+ clearTimeout(s.timer);
+ s.stream?.getTracks().forEach(t=>t.stop());
+ s.video.srcObject=null;
+ s.video.hidden=true;
+}
+function scannerError(message){
+ stopScanCamera();
+ scanStatus(message,true);
+}
+async function fallbackQrDecoder(){
+ // The pinned, MIT-licensed decoder supports mobile browsers without BarcodeDetector.
+ // Camera pixels remain in this browser, not on an external service.
+ if(!qrDecoderPromise)qrDecoderPromise=import('https://cdn.jsdelivr.net/npm/jsqr@1.4.0/+esm').then(m=>{
+   if(typeof m.default!=='function')throw new Error('QR decoder unavailable.');
+   return m.default;
+ }).catch(err=>{qrDecoderPromise=null;throw err});
+ const jsQR=await qrDecoderPromise;
+ const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
+ if(!ctx)throw new Error('Camera image processing unavailable.');
+ return async video=>{
+   const scale=Math.min(1,800/Math.max(video.videoWidth,video.videoHeight));
+   canvas.width=Math.max(1,Math.round(video.videoWidth*scale));
+   canvas.height=Math.max(1,Math.round(video.videoHeight*scale));
+   ctx.drawImage(video,0,0,canvas.width,canvas.height);
+   const image=ctx.getImageData(0,0,canvas.width,canvas.height);
+   const result=jsQR(image.data,image.width,image.height,{inversionAttempts:'attemptBoth'});
+   return result?[result.data]:[];
+ };
+}
+async function createScanDecoder(){
+ let native=null;
+ try{
+   if(typeof globalThis.BarcodeDetector==='function'){
+     const supported=typeof BarcodeDetector.getSupportedFormats==='function'?await BarcodeDetector.getSupportedFormats():['qr_code'];
+     if(supported.includes('qr_code'))native=new BarcodeDetector({formats:['qr_code']});
+   }
+ }catch{}
+ if(!native)return fallbackQrDecoder();
+ let fallback=null;
+ return async video=>{
+   if(native){
+     try{return (await native.detect(video)).map(c=>c.rawValue)}
+     catch{native=null}
+   }
+   fallback??=await fallbackQrDecoder();
+   return fallback(video);
+ };
+}
+function showScannedCard(raw,form){
+ if(S.busy||!dialog.open||!form?.isConnected)return;
+ const code=parseCode(String(raw).trim(),'card');
+ if(!code){scanStatus('That is not a salvage card. Try another QR code or enter its link.',!activeScan);return}
+ stopScanCamera();
+ scanStatus('Opening component…');
+ const submit=form.querySelector('button');
+ if(submit)submit.disabled=true;
+ perform(async()=>{
+   try{await openCard(code,()=>dialog.open&&form.isConnected)}
+   catch(err){
+     if(dialog.open&&form.isConnected){
+       scanStatus('Could not open that card. Try again or check the code.',true);
+       if(submit)submit.disabled=false;
+     }
+     throw err;
+   }
+ });
+}
+async function startScanCamera(){
+ const video=dc.querySelector('#scan-video'),form=dc.querySelector('#scan-form');
+ if(!dialog.open||!video||!form||S.busy)return;
+ stopScanCamera();
+ if(!navigator.mediaDevices?.getUserMedia){scannerError('Camera scanning is not available here. Enter the salvage card link below.');return}
+ const s={video,stream:null,timer:null};activeScan=s;
+ const current=()=>activeScan===s&&dialog.open&&form.isConnected;
+ scanStatus('Starting camera…');
+ try{
+   const stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}});
+   if(!current()){stream.getTracks().forEach(t=>t.stop());return}
+   s.stream=stream;video.srcObject=stream;video.hidden=false;
+   await video.play();
+   if(!current())return;
+   const decode=await createScanDecoder();
+   if(!current())return;
+   scanStatus('Point your camera at a salvage card QR code.');
+   const frame=async()=>{
+     if(!current())return;
+     try{
+       if(video.readyState>=2&&video.videoWidth&&video.videoHeight){
+         const values=await decode(video);
+         if(!current())return;
+         const valid=values.find(value=>parseCode(String(value).trim(),'card'));
+         if(valid){showScannedCard(valid,form);if(!current())return}
+         else if(values.length)scanStatus('That is not a salvage card. Try another QR code.');
+       }
+       if(current())s.timer=setTimeout(frame,140);
+     }catch(err){if(current())scannerError('QR scanning stopped. Try again or enter the card link below.')}
+   };
+   void frame();
+ }catch(err){
+   if(!current())return;
+   scannerError(err?.name==='NotAllowedError'?'Camera permission was denied. Allow camera access or enter the card link below.':err?.name==='NotFoundError'?'No camera was found. Enter the card link below.':'Could not start QR scanning. Try again or enter the card link below.');
+ }
+}
 function scanDialog(){
- S.preview=null;S.selected=null;dc.innerHTML=`<div class="detail-header"><h2>Open salvage card</h2><button class="close" data-action="close" aria-label="Close">×</button></div><div class="detail-body"><p class="muted">Scan the printed QR code with your phone camera or paste the card link here.</p><form class="scan-form" id="scan-form"><input name="card" required placeholder="Card URL or code" aria-label="Card URL or code"><button type="submit" class="btn">View Component</button></form></div>`;if(!dialog.open)dialog.showModal();
+ if(S.busy)return;
+ stopScanCamera();
+ S.preview=null;S.selected=null;
+ dc.innerHTML=`<div class="detail-header"><h2>Open salvage card</h2><button class="close" data-action="close" aria-label="Close">×</button></div><div class="detail-body scan-body"><div class="scan-camera"><video id="scan-video" autoplay muted playsinline hidden aria-label="Camera preview"></video><p class="muted" id="scan-status" role="status" aria-live="polite">Starting camera…</p><button type="button" class="btn secondary" id="scan-retry" data-action="scan-retry" hidden>Start camera</button></div><label for="scan-code" class="muted small">Or enter a salvage card link or code:</label><form class="scan-form" id="scan-form"><input id="scan-code" name="card" required placeholder="Card URL or code" aria-label="Card URL or code" autocomplete="off" autocapitalize="none" spellcheck="false"><button type="submit" class="btn">View Component</button></form></div>`;
+ if(!dialog.open)dialog.showModal();
+ dialog.scrollTop=0;
+ void startScanCamera();
 }
 async function perform(fn){
  if(S.busy)return;
@@ -368,7 +489,7 @@ async function perform(fn){
 document.addEventListener('click',e=>{
  const tab=e.target.closest('[data-tab]');if(tab){S.tab=tab.dataset.tab;S.search='';S.filter='all';renderPage();return}
  const b=e.target.closest('[data-action]');if(!b)return;const {action,id,destination}=b.dataset;
- if(action==='open'){openItem(id);return}if(action==='close'){dialog.close();return}if(action==='scan'){scanDialog();return}
+ if(action==='open'){openItem(id);return}if(action==='close'){stopScanCamera();dialog.close();return}if(action==='scan'){scanDialog();return}if(action==='scan-retry'){void startScanCamera();return}
  if(action==='adjust-resource'){
    if(b.disabled||!S.member)return;
    const team=S.member.team_id,delta=Number(b.dataset.delta);
@@ -423,7 +544,7 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('submit',e=>{
  const f=e.target;if(f.id==='join-form'){e.preventDefault();const submit=f.querySelector('button');submit.disabled=true;perform(async()=>{try{await join(f)}catch(x){showJoin(niceError(x));throw x}finally{submit.disabled=false}})}
- else if(f.id==='scan-form'){e.preventDefault();const value=new FormData(f).get('card');perform(()=>openCard(value))}
+ else if(f.id==='scan-form'){e.preventDefault();showScannedCard(new FormData(f).get('card'),f)}
 
  else if(f.id==='attach-form'){e.preventDefault();const device=new FormData(f).get('device'),id=f.dataset.id;perform(async()=>{await rpc('attach_modifier',{p_team:S.member.team_id,p_modifier:id,p_device:device});closeTransferredItem();await refresh();toast('Modifier attached.')})}
 });
@@ -443,7 +564,10 @@ document.addEventListener('change',e=>{
    });
  }
 });
-dialog.addEventListener('close',()=>{S.selected=null;S.preview=null;});
+dialog.addEventListener('close',()=>{stopScanCamera();S.selected=null;S.preview=null;});
+window.addEventListener('pagehide',stopScanCamera);
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&activeScan){stopScanCamera();scanStatus('Camera paused. Start it again to continue scanning.',true)}});
+
 window.addEventListener('focus',()=>{if(S.member)refresh().catch(e=>toast(niceError(e),true))});
 async function start(){
  try{
