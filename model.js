@@ -1,4 +1,4 @@
-export const categoryInfo={structure:['Structure','▣'],movement:['Movement','◈'],melee:['Melee','⚔'],ranged:['Ranged','◎'],armor:['Armor','⛨'],power:['Power','ϟ'],utility:['Utility','⚒']};
+export const categoryInfo={structure:['Structure','▣'],movement:['Locomotion','◈'],melee:['Melee','⚔'],ranged:['Ranged','◎'],armor:['Armor','⛨'],power:['Power','ϟ'],utility:['Utility','⚒']};
 export const labelize = value => String(value??'').replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase());
 const clone = v => JSON.parse(JSON.stringify(v));
 export function applyEffect(target,e){
@@ -67,10 +67,13 @@ export function computeOverview(items,projects){
   const capacity=chassis?.stats.weight_capacity??null;
   const baseSpeed=movement.length?Math.min(...movement.map(x=>Number(x.stats.base_speed_ft)||0)):0;
   const valid=Boolean(chassis&&engine&&movement.length&&torque>=weight&&capacity!==null&&load<=capacity);
+  const missing=[];
+  if(!engine)missing.push('Missing Engine');
+  if(!chassis)missing.push('Missing Chassis');
+  if(!devices.some(x=>x.subcategory==='operator_station'))missing.push('Missing Operator Station');
+  if(!movement.length)missing.push('Missing Locomotion');
+  if(!devices.some(x=>['melee','ranged'].includes(x.category)))missing.push('Missing Weapon');
   const warnings=[];
-  if(!chassis)warnings.push('No chassis installed.');
-  if(!engine)warnings.push('No engine installed.');
-  if(!movement.length)warnings.push('No locomotion installed.');
   if(movement.length&&movementBaseEnergy==null)warnings.push('Movement energy cost is not configured for all mounted locomotion components.');
   if(capacity!==null&&load>capacity)warnings.push('Chassis load exceeds capacity.');
   if(movement.length&&torque<weight)warnings.push('Insufficient Torque to move.');
@@ -79,7 +82,7 @@ export function computeOverview(items,projects){
   const ac=chassis?(Number(chassis.stats.base_ac)||0)+installed.reduce((s,x)=>s+(Number(x.stats.ac_bonus)||0),0):null;
   const sum=(key,sub)=>devices.filter(x=>x.subcategory===sub).reduce((s,x)=>s+(Number(x.stats[key])||0),0);
   return {hp,ac,capacity,load,weight,torque,nominalTorque,tireLoss,speed:valid?baseSpeed+Math.floor((torque-weight)/5)*5:0,efficiency,movementBaseEnergy,movementEnergy,
-    battery:sum('energy_capacity','battery'),capacitor:sum('protected_energy','capacitor'),operators:sum('operator_capacity','operator_station'),warnings};
+    battery:sum('energy_capacity','battery'),capacitor:sum('protected_energy','capacitor'),operators:sum('operator_capacity','operator_station'),missing,warnings};
 }
 export function energyCost(base,efficiency){return base==null?null:Math.max(1,base-efficiency)}
 export function compatibility(mod,device){
