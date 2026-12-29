@@ -171,3 +171,13 @@
 .scan-camera .btn{align-self:stretch}
 .scan-body>label{display:block;margin-top:16px}
 .scan-body>.scan-form{margin-top:6px}
+
+/* Editable Scraphulk title. */
+.hulk-statblock-header>div{min-width:0;width:100%}
+.hulk-name-row{display:flex;align-items:center;gap:8px;min-width:0}
+.hulk-name-row h2{min-width:0}
+.hulk-name-edit{display:grid;place-items:center;flex:0 0 44px;width:44px;height:44px;padding:0;border:1px solid transparent;border-radius:7px;background:transparent;color:var(--brass);font-size:25px;line-height:1}
+.hulk-name-edit:hover,.hulk-name-edit:focus-visible{background:#3a4437;border-color:var(--brass-dark)}
+.hulk-name-form{display:flex;align-items:center;flex-wrap:wrap;gap:6px;width:100%;margin:0}
+.hulk-name-form input{flex:1 1 150px;min-width:0;width:auto;font-size:16px}
+.hulk-name-form .btn{min-height:44px;flex:0 0 auto}
