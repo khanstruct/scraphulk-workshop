@@ -236,7 +236,7 @@ function renderPage(){
 }
 function damageString(s){if(s.damage_dice_count==null||s.damage_die_sides==null)return '—';const b=n(s.damage_bonus);return s.damage_dice_count+'d'+s.damage_die_sides+(b>0?'+'+b:b<0?String(b):'')}
 function effectText(e){
- const labels={'stats.attack_bonus':'Attack','stats.range_ft':'Range','stats.damage_dice_count':'Damage dice','stats.base_speed_ft':'Base Speed','stats.torque':'Torque','stats.weight_capacity':'Weight Capacity','stats.base_ac':'AC','stats.ac_bonus':'AC','stats.energy_capacity':'Battery Capacity','stats.operator_capacity':'Operator Capacity','stats.occupant_size':'Occupant size','stats.protected_energy':'Protected Energy','base_energy_cost':'Base Energy Cost','weight':'Weight','hp':'HP','special_features':'Feature'};
+ const labels={'stats.attack_bonus':'Attack','stats.range_ft':'Range','stats.damage_dice_count':'Damage dice','stats.base_speed_ft':'Base Speed','stats.torque':'Torque','stats.weight_capacity':'Weight Capacity','stats.base_ac':'AC','stats.ac_bonus':'AC','stats.energy_capacity':'Battery Capacity','stats.operator_capacity':'Operator Capacity','stats.occupant_size':'Occupant size','stats.protected_energy':'Protected Energy','base_energy_cost':'Energy Cost','weight':'Weight','hp':'HP','special_features':'Feature'};
  const label=labels[e.path]??labelize(String(e.path??'').replace(/^stats\./,''));
  if(e.op==='remove_key')return 'Remove '+traitInfo({key:e.value}).name;
  if(e.op==='append'&&e.path==='special_features')return 'Add '+traitInfo(e.value).name;
@@ -296,7 +296,11 @@ function renderDetail(){
  const meta=cardPresentation(item,projects,S.items);
  const title=(meta.upgraded?'Upgraded ':'')+c.name;
  const isModifier=c.kind==='modifier', stats=[salvageStat('Weight',c.weight,meta,['weight'],valuePolarity('weight',c.weight)),salvageStat('HP',`+${c.hp}`,meta,['hp'],valuePolarity('hp',c.hp))];
- if(c.base_energy_cost!=null){const adjusted=energyCost(c.base_energy_cost,o.efficiency);stats.push(salvageStat('Base Energy',c.base_energy_cost,meta,['base_energy_cost'],valuePolarity('base_energy_cost',c.base_energy_cost)),salvageStat(c.category==='movement'?'Solo Energy':'Adjusted Energy',adjusted,meta,[],valuePolarity('adjusted_energy_cost',adjusted)))}
+ if(c.base_energy_cost!=null){
+   const mounted=!previews&&effectiveState(item)==='installed';
+   const cost=mounted?`${c.base_energy_cost} (${energyCost(c.base_energy_cost,o.efficiency)})`:c.base_energy_cost;
+   stats.push(salvageStat('Energy Cost',cost,meta,['base_energy_cost'],valuePolarity('base_energy_cost',c.base_energy_cost)));
+ }
  const tire=flatTireProfile(c);
  const statLabels={weight_capacity:'Capacity',base_ac:'Base AC',torque:'Torque',base_speed_ft:'Base Speed',range_ft:'Range',reach_ft:'Reach',attack_bonus:'Attack',efficiency:'Efficiency',energy_capacity:'Battery Capacity',protected_energy:'Protected Energy',operator_capacity:'Operators',occupant_size:'Occupant size',ac_bonus:'AC Bonus',tire_count:'Tires'};
  for(const [k,v] of Object.entries(s)){
@@ -326,6 +330,7 @@ function renderDetail(){
  <div class="detail-body salvage-body">
  <header class="salvage-heading"><h2>${esc(title)}</h2><div class="salvage-state">${esc(meta.location)} <span class="status-dash">–</span> <strong class="condition ${meta.damaged?'damaged':'ready'}">${meta.condition}</strong></div><div class="detail-label">${esc(cat[0]+' · '+labelize(c.subcategory)+(isModifier?' · Modifier':''))}</div></header>
  <div class="detail-info salvage-stats">${stats.join('')}</div>
+ ${!previews&&effectiveState(item)==='installed'&&c.category==='movement'&&c.base_energy_cost!=null?'<p class="muted small">Movement uses the combined energy cost shown on the Overview.</p>':''}
  ${renderTraits(c,meta)}
  ${previews&&item.state==='unclaimed'?salvageBundleView(item):''}
  ${flatTireTracker(c,item,previews)}
