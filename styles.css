@@ -207,3 +207,27 @@
 .tire-check.is-readonly.is-flat:hover{border-color:#ad7166}
 .tire-check.is-readonly input[type=checkbox]:disabled{opacity:.9}
 @media(max-width:400px){.crew-permissions{gap:6px}.crew-row{padding:10px 8px}.crew-toggle{min-width:52px;font-size:11px}.crew-person>strong{font-size:14px}.header-status{max-width:34%}}
+
+/* Fabrication catalogue and DM blueprints. */
+.inventory-toolbar-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.inventory-toolbar-actions .btn{flex:1 0 auto}
+.active-construction{margin-bottom:20px}
+.condition.building{color:#dfc27b!important}
+.dm-switcher{display:flex;gap:8px;margin-bottom:14px}
+.dm-switcher button{flex:1}
+.dm-switcher button[aria-pressed=true]{border-color:var(--brass);background:#3d4534;color:var(--brass)}
+.blueprint-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.blueprint-card{padding:14px;border:1px solid var(--border);border-left:4px solid var(--category,var(--brass-dark));border-radius:8px;background:var(--surface);display:flex;flex-direction:column;gap:10px;min-width:0}
+.blueprint-card.building{background:#3a3525;border-color:#b5a15c}
+.blueprint-card-head{display:flex;align-items:center;gap:10px;min-width:0}
+.blueprint-card-head>div{min-width:0}
+.blueprint-thumb{display:grid;place-items:center;width:60px;height:60px;flex:0 0 60px;background:#1f2921;color:var(--category,var(--brass));font-size:26px;border-radius:7px;overflow:hidden}
+.blueprint-thumb img{width:100%;height:100%;object-fit:cover}
+.blueprint-card h3{overflow-wrap:anywhere}
+.blueprint-stats{font-size:12px;color:var(--brass);margin-top:3px}
+.blueprint-costs{margin-top:0}
+.blueprint-progress p{margin-top:5px}
+.blueprint-progress .progressbar{margin-top:0}
+.blueprint-card>.btn{margin-top:auto}
+.blueprint-manager-row .crew-toggle{min-width:68px}
+@media(max-width:660px){.blueprint-grid{grid-template-columns:1fr}.inventory-toolbar-actions{width:100%}.inventory-toolbar-actions .btn{flex:1 1 130px}}

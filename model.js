@@ -95,11 +95,12 @@ export function compatibility(mod,device){
 export function cardPresentation(item,projects,items=[]){
   const p=(projects??[]).filter(x=>x.component_id===item.id);
   const open=p.filter(x=>['available','in_progress'].includes(x.status));
-  const damaged=item.is_functional===false||open.some(x=>x.action_type==='repair')||Number(item.stats_overrides?.flat_tires)>0;
+  const building=item.state==='building';
+  const damaged=!building&&(item.is_functional===false||open.some(x=>x.action_type==='repair')||Number(item.stats_overrides?.flat_tires)>0);
   const upgraded=p.some(x=>x.action_type==='upgrade'&&x.status==='completed');
   const state=item.state==='attached'?(items.find(x=>x.id===item.parent_component_id)?.state??'attached'):item.state;
-  const location=({unclaimed:'Discover',storage:'In Storage',workshop:'In Workshop',installed:'Mounted',attached:'Mounted'})[state]??labelize(state);
-  return {damaged,upgraded,location,condition:damaged?'Damaged':'Ready',
+  const location=({unclaimed:'Discover',storage:'In Storage',workshop:'In Workshop',building:'In Workshop',installed:'Mounted',attached:'Mounted'})[state]??labelize(state);
+  return {damaged,building,upgraded,location,condition:building?'Under Construction':damaged?'Damaged':'Ready',
     upgrades:open.filter(x=>x.action_type==='upgrade'),repairs:open.filter(x=>x.action_type==='repair')};
 }
 export function statChanges(meta,paths){

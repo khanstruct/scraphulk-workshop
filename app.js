@@ -1,9 +1,9 @@
-import {categoryInfo,labelize,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,flatTireProfile,componentTraits,overviewTraits,missingWorkMaterials,resourceList} from './model.js?v=8b04f30b';
+import {categoryInfo,labelize,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,flatTireProfile,componentTraits,overviewTraits,missingWorkMaterials,resourceList} from './model.js?v=0c473197';
 
 const SUPABASE_URL='https://ldvphdtvuwemmnolnsjy.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY='sb_publishable_KX1j-PNq_AylKzphq_YCUQ_uzAHvJMR';
 const app=document.querySelector('#app'), tabs=document.querySelector('#tabs'), dialog=document.querySelector('#detail'), dc=document.querySelector('#detail-content'), conn=document.querySelector('#connection'), toastEl=document.querySelector('#toast');
-const S={api:null,team:null,member:null,userId:null,crew:[],items:[],projects:[],tab:'overview',selected:null,preview:null,filter:'all',search:'',busy:false,live:false,channel:null,refreshTimer:null,invite:readInvite(),card:readCard()};
+const S={api:null,team:null,member:null,userId:null,crew:[],blueprints:[],buildView:false,dmView:'crew',items:[],projects:[],tab:'overview',selected:null,preview:null,filter:'all',search:'',busy:false,live:false,channel:null,refreshTimer:null,invite:readInvite(),card:readCard()};
 const memberFields='team_id,user_id,role,display_name,can_pilot,can_engineer';
 const isDM=(m=S.member)=>m?.role==='dm';
 const canPilot=(m=S.member)=>isDM(m)||m?.can_pilot===true;
@@ -44,18 +44,20 @@ async function getMembership(){
 async function refresh(render=true){
  if(!S.member)return;
  const tid=S.member.team_id;
- const [teamRes,itemRes,memberRes]=await Promise.all([
+ const previous=perItem(S.selected);
+ const [teamRes,itemRes,memberRes,blueprints]=await Promise.all([
    S.api.from('teams').select('*').eq('id',tid).single(),
    S.api.from('components').select('*,definition:component_definitions(*)').eq('team_id',tid).order('created_at'),
-   S.api.from('team_members').select(memberFields).eq('team_id',tid).eq('user_id',S.userId).single()
+   S.api.from('team_members').select(memberFields).eq('team_id',tid).eq('user_id',S.userId).single(),
+   rpc('list_blueprints',{p_team:tid})
  ]);
  const member=requireResult(memberRes);
  const crew=isDM(member)?requireResult(await S.api.from('team_members').select(memberFields).eq('team_id',tid).order('created_at')):[];
  const team=requireResult(teamRes),items=requireResult(itemRes)??[];
  const ids=items.map(x=>x.id);
  const projects=ids.length?requireResult(await S.api.from('construction_projects').select('*').in('component_id',ids).order('created_at')):[];
- S.team=team;S.member=member;S.crew=crew??[];S.items=items;S.projects=projects??[];
- if(render){renderPage();if(dialog.open&&!S.preview&&S.selected&&!dialog.contains(document.activeElement?.closest('form')))renderDetail();}
+ S.team=team;S.member=member;S.crew=crew??[];S.blueprints=blueprints??[];S.items=items;S.projects=projects??[];
+ if(render){if(dialog.open&&previous?.state==='building'&&perItem(previous.id)?.state==='workshop')closeTransferredItem();renderPage();if(dialog.open&&!S.preview&&S.selected&&!dialog.contains(document.activeElement?.closest('form')))renderDetail();}
 }
 function subscribe(){
  if(S.channel)S.api.removeChannel(S.channel);
@@ -123,7 +125,7 @@ function statSummary(c){
 function itemCard(item){
  const c=effectiveItem(item),cat=categoryInfo[c.category]??['Component','◇'],image=c.image_url?getImage(c.image_url):null;
  const sub=labelize(c.subcategory),mod=c.kind==='modifier'?' · Modifier':'',count=S.items.filter(x=>x.parent_component_id===item.id).length,meta=cardPresentation(item,S.projects,S.items);
- return `<button type="button" class="component-card category-${esc(c.category)}" data-action="open" data-id="${esc(item.id)}"><span class="thumb">${image?`<img src="${esc(image)}" alt="">`:esc(cat[1])}</span><span><span class="name">${esc((meta.upgraded?'Upgraded ':'')+c.name)}</span><br><span class="kind">${esc(sub+mod)}${count?' · '+count+' attached':''}</span><br><span class="meta">${esc(statSummary(c))} · <span class="condition ${meta.damaged?'damaged':'ready'}">${meta.condition}</span></span></span><span class="arrow" aria-hidden="true">›</span></button>`
+ return `<button type="button" class="component-card category-${esc(c.category)}" data-action="open" data-id="${esc(item.id)}"><span class="thumb">${image?`<img src="${esc(image)}" alt="">`:esc(cat[1])}</span><span><span class="name">${esc((meta.upgraded?'Upgraded ':'')+c.name)}</span><br><span class="kind">${esc(sub+mod)}${count?' · '+count+' attached':''}</span><br><span class="meta">${esc(statSummary(c))} · <span class="condition ${meta.building?'building':meta.damaged?'damaged':'ready'}">${meta.condition}</span></span></span><span class="arrow" aria-hidden="true">›</span></button>`
 }
 function listCards(items,empty){return items.length?`<div class="component-grid">${items.map(itemCard).join('')}</div>`:`<div class="empty">${esc(empty)}</div>`}
 const sortItems=items=>[...items].sort((a,b)=>String(a.definition?.category??'').localeCompare(String(b.definition?.category??''))||cName(a).localeCompare(cName(b)));
@@ -235,9 +237,10 @@ function renderOverview(){
  <div class="section-head"><h2>Installed components</h2><span class="muted">${installed.length} devices</span></div>${listCards(installed,'Nothing installed. Add a component from the Workshop.')}`;
 }
 function renderInventory(){
- const inShop=S.tab==='workshop',base=S.items.filter(x=>x.state===S.tab),catOptions=Object.entries(categoryInfo).map(([k,[l]])=>`<option value="${k}" ${S.filter===k?'selected':''}>${l}</option>`).join('');
+ const inShop=S.tab==='workshop',base=S.items.filter(x=>x.state===S.tab),active=inShop?S.items.filter(x=>x.state==='building'):[],catOptions=Object.entries(categoryInfo).map(([k,[l]])=>`<option value="${k}" ${S.filter===k?'selected':''}>${l}</option>`).join('');
  const filtered=sortItems(base.filter(x=>(S.filter==='all'||x.definition?.category===S.filter)&&(!S.search||cName(x).toLowerCase().includes(S.search.toLowerCase())||String(x.definition?.subcategory??'').toLowerCase().includes(S.search.toLowerCase()))));
- return `<div class="toolbar"><div><h1>${inShop?'Workshop':'Storage'}</h1><p class="muted">${base.length} component${base.length===1?'':'s'}${inShop?' · Repair, upgrade and install.':''}</p></div>${btn('Open salvage card','scan','','secondary')}</div>${resourceBar()}
+ return `<div class="toolbar"><div><h1>${inShop?'Workshop':'Storage'}</h1><p class="muted">${base.length} component${base.length===1?'':'s'}${inShop?' · Repair, upgrade and install.':''}</p></div><div class="inventory-toolbar-actions">${inShop?btn('Build Component','build-catalogue','',''):''}${btn('Open salvage card','scan','','secondary')}</div></div>${resourceBar()}
+ ${active.length?`<section class="active-construction"><div class="section-head"><h2>Under Construction</h2><span class="muted">${active.length} in progress</span></div>${listCards(sortItems(active),'')}</section>`:''}
  <div class="tools"><input id="search" aria-label="Search components" placeholder="Search components" value="${esc(S.search)}"><select id="filter" aria-label="Component category"><option value="all">All categories</option>${catOptions}</select></div><div id="inventory-list">${listCards(filtered,inShop?'Move a component here from Storage to begin work.':'No matching components in Storage.')}</div>`;
 }
 function renderCrew(){
@@ -246,6 +249,29 @@ function renderCrew(){
  const rows=S.crew.map(m=>`<article class="crew-row"><div class="crew-person"><strong>${esc(m.display_name||'Unnamed crew member')}${m.user_id===S.userId?' <span class="muted small">(You)</span>':''}</strong><span class="crew-role">${esc(crewRole(m))}</span></div>${isDM(m)?'<span class="muted small crew-all">All permissions</span>':`<div class="crew-permissions">${toggle(m,'pilot','Pilot',m.can_pilot)}${toggle(m,'engineer','Engineer',m.can_engineer)}</div>`}</article>`).join('');
  return `<div class="toolbar"><div><h1>Crew</h1><p class="muted">${players.length} registered player${players.length===1?'':'s'}</p></div>${btn('Refresh','refresh-crew','','secondary')}</div>
  <section class="panel crew-panel"><p class="crew-guide"><strong>Pilot:</strong> Rename the Scraphulk. <strong>Engineer:</strong> Adjust resources and mark damage.</p><div class="crew-list">${rows||'<div class="empty">No registered crew yet.</div>'}</div></section>`;
+}
+function blueprintStats(b){
+ const category=categoryInfo[b.category]?.[0]??labelize(b.category),summary=statSummary({...b,kind:'device',stats:b.stats??{}});
+ const basic='Weight '+n(b.weight)+' · +'+n(b.hp)+' HP';
+ return [category,labelize(b.subcategory),summary===n(b.weight)+' Wt · '+n(b.hp)+' HP'?basic:summary+' · '+basic].filter(Boolean);
+}
+function blueprintCosts(b){return `<div class="costs blueprint-costs"><span class="cost-label">Per attempt</span><span>Scrap ${n(b.scrap_cost)}</span><span>Oil ${n(b.oil_cost)}</span><span>Crystals ${n(b.crystal_cost)}</span><span>DC ${n(b.dc)}</span></div>`}
+function renderBuildCatalogue(){
+ const designs=S.blueprints.filter(b=>b.enabled||b.active_component_id);
+ const cards=designs.map(b=>{
+   const active=!!b.active_component_id,image=b.image_url?getImage(b.image_url):null,[category,sub,detail]=blueprintStats(b),percent=active?Math.min(100,Math.floor(100*n(b.progress)/Math.max(1,n(b.required_progress)))):0;
+   return `<article class="blueprint-card category-${esc(b.category)}${active?' building':''}"><div class="blueprint-card-head"><span class="blueprint-thumb">${image?`<img src="${esc(image)}" alt="">`:esc(categoryInfo[b.category]?.[1]??'◇')}</span><div><h3>${esc(b.name)}</h3><div class="muted small">${esc(category+' · '+sub)}</div><div class="blueprint-stats">${esc(detail)}</div></div></div>
+   ${blueprintCosts(b)}<div class="blueprint-progress"><div class="progressbar"><span style="width:${percent}%"></span></div><p class="muted small">${active?n(b.progress):0} / ${n(b.required_progress)} Progress${active&&!b.enabled?' · Finish existing build only':''}</p></div>
+   ${active?btn('Continue Construction','open',b.active_component_id,'full'):btn('Start Construction','start-blueprint',b.id,'full')}</article>`;
+ }).join('');
+ return `<div class="toolbar"><div><h1>Build Component</h1><p class="muted">Construct an available design from raw materials.</p></div>${btn('Back to Workshop','workshop-inventory','','secondary')}</div>${resourceBar()}<div class="blueprint-grid">${cards||'<div class="empty">No blueprints are available.</div>'}</div>`;
+}
+function renderBlueprintManager(){
+ const rows=S.blueprints.map(b=>`<article class="crew-row blueprint-manager-row"><div class="crew-person"><strong>${esc(b.name)}</strong><span class="muted small">${esc((categoryInfo[b.category]?.[0]??labelize(b.category))+' · '+labelize(b.subcategory))}</span><span class="crew-role">${b.active_component_id?'In progress · '+n(b.progress)+'/'+n(b.required_progress):b.enabled?'Available':'Locked'}${b.active_component_id&&!b.enabled?' · No new copies':''}</span></div><label class="crew-toggle"><span>Available</span><input type="checkbox" role="switch" data-blueprint-toggle="${esc(b.id)}" aria-label="${esc(b.name+' blueprint availability')}"${b.enabled?' checked':''}></label></article>`).join('');
+ return `<div class="toolbar"><div><h1>Blueprints</h1></div>${btn('Refresh','refresh-crew','','secondary')}</div><section class="panel crew-panel"><p class="crew-guide">Enable designs the crew can construct. Disabling a design blocks new copies, but does not cancel any work underway.</p><div class="crew-list">${rows||'<div class="empty">No blueprints have been defined.</div>'}</div></section>`;
+}
+function renderDM(){
+ return `<nav class="dm-switcher" aria-label="DM views"><button type="button" class="btn secondary" data-action="dm-view" data-id="crew" aria-pressed="${S.dmView==='crew'}">Crew Permissions</button><button type="button" class="btn secondary" data-action="dm-view" data-id="blueprints" aria-pressed="${S.dmView==='blueprints'}">Blueprints</button></nav>${S.dmView==='blueprints'?renderBlueprintManager():renderCrew()}`;
 }
 function syncMemberUI(){
  const crewTab=tabs.querySelector('[data-tab="crew"]');
@@ -260,7 +286,7 @@ function renderPage(){
  // Leave an authorized name editor intact during real-time inventory updates.
  if(S.tab==='overview'&&canPilot()&&app.querySelector('#hulk-name-form'))return;
  const old=document.activeElement?.id==='search'?[document.activeElement.selectionStart,document.activeElement.selectionEnd]:null;
- app.innerHTML=S.tab==='overview'?renderOverview():S.tab==='crew'?renderCrew():renderInventory();tabs.querySelectorAll('button').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===S.tab)));
+ app.innerHTML=S.tab==='overview'?renderOverview():S.tab==='crew'?renderDM():S.tab==='workshop'&&S.buildView?renderBuildCatalogue():renderInventory();tabs.querySelectorAll('button').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===S.tab)));
  if(old){const input=document.querySelector('#search');if(input){input.focus();input.setSelectionRange(...old)}}
 }
 function editHulkName(){
@@ -348,7 +374,7 @@ function projectCard(p,canWork){
    const unavailable=missingWorkMaterials(p,S.team,key).length>0;
    return `<button type="button" class="work-result ${style}" data-action="record-result" data-id="${esc(p.id)}" data-outcome="${key}" aria-label="${label}"${unavailable?' disabled':''}><strong>${label}</strong><small>${hint}</small></button>`;
  }).join('')}</div>${missing.length?`<p class="work-shortage" role="status">Not enough ${esc(resourceList(missing))}${halfAffordable?'<small>Failure is still available at half cost.</small>':''}</p>`:''}`:'';
- return `<article class="project ${done?'is-complete':p.action_type==='repair'?'is-damaged':'is-optional'}"><div class="project-head"><h3>${esc(p.name)}</h3><span class="badge ${done?'complete':p.action_type==='repair'?'damage':''}">${done?'Complete':labelize(p.action_type)}</span></div><p class="muted small">${changes||esc(p.description)}</p><div class="costs"><span class="cost-label">Per attempt</span>${material}</div><div class="progressbar"><span style="width:${percent}%"></span></div><div class="status-line"><span>${Math.min(n(p.progress),n(p.required_progress))} / ${n(p.required_progress)} Progress</span></div>${controls}</article>`
+ return `<article class="project ${done?'is-complete':p.action_type==='repair'?'is-damaged':'is-optional'}"><div class="project-head"><h3>${esc(p.name)}</h3><span class="badge ${done?'complete':p.action_type==='repair'?'damage':''}">${done?'Complete':p.action_type==='fabricate'?'Construction':labelize(p.action_type)}</span></div><p class="muted small">${changes||esc(p.description)}</p><div class="costs"><span class="cost-label">Per attempt</span>${material}</div><div class="progressbar"><span style="width:${percent}%"></span></div><div class="status-line"><span>${Math.min(n(p.progress),n(p.required_progress))} / ${n(p.required_progress)} Progress</span></div>${controls}</article>`
 }
 function renderDetail(){
  const item=S.preview?.component??perItem(S.selected);if(!item){dialog.close();return}
@@ -358,6 +384,7 @@ function renderDetail(){
  const o=computeOverview(S.items,S.projects),s=c.stats,cat=categoryInfo[c.category]??['Component','◇'];const image=c.image_url?getImage(c.image_url):null;
  const meta=cardPresentation(item,projects,S.items);
  const title=(meta.upgraded?'Upgraded ':'')+c.name;
+ const workProjects=projects.filter(p=>!(item.source_region==='Workshop'&&item.state!=='building'&&p.action_type==='fabricate'&&p.status==='completed'));
  const isModifier=c.kind==='modifier', stats=[salvageStat('Weight',c.weight,meta,['weight'],valuePolarity('weight',c.weight)),salvageStat('HP',`+${c.hp}`,meta,['hp'],valuePolarity('hp',c.hp))];
  if(c.base_energy_cost!=null){
    const mounted=!previews&&effectiveState(item)==='installed';
@@ -391,7 +418,7 @@ function renderDetail(){
  dc.innerHTML=`<div class="salvage-card category-${esc(c.category)}"><div class="salvage-close-wrap"><button class="close salvage-close" data-action="close" aria-label="Close">×</button></div>
  <div class="salvage-hero">${image?`<img src="${esc(image)}" alt="${esc(c.name)}">`:`<div class="salvage-art-pending"><span aria-hidden="true">${esc(cat[1])}</span><small>Artwork pending</small></div>`}</div>
  <div class="detail-body salvage-body">
- <header class="salvage-heading"><h2>${esc(title)}</h2><div class="salvage-state">${esc(meta.location)} <span class="status-dash">–</span> <strong class="condition ${meta.damaged?'damaged':'ready'}">${meta.condition}</strong></div><div class="detail-label">${esc(cat[0]+' · '+labelize(c.subcategory)+(isModifier?' · Modifier':''))}</div></header>
+ <header class="salvage-heading"><h2>${esc(title)}</h2><div class="salvage-state">${esc(meta.location)} <span class="status-dash">–</span> <strong class="condition ${meta.building?'building':meta.damaged?'damaged':'ready'}">${meta.condition}</strong></div><div class="detail-label">${esc(cat[0]+' · '+labelize(c.subcategory)+(isModifier?' · Modifier':''))}</div></header>
  <div class="detail-info salvage-stats">${stats.join('')}</div>
  ${!previews&&effectiveState(item)==='installed'&&c.category==='movement'&&c.base_energy_cost!=null?'<p class="muted small">Movement uses the combined energy cost shown on the Overview.</p>':''}
  ${renderTraits(c,meta)}
@@ -399,9 +426,9 @@ function renderDetail(){
  ${flatTireTracker(c,item,previews)}
  ${attached.length?`<div><h3>Attached modifiers</h3>${attached.map(a=>`<div class="attachment-row"><span>${esc(cName(a))}</span>${btn('View','open',a.id,'ghost small')}</div>`).join('')}</div>`:''}
  ${c.description&&!c.description.startsWith('Prototype')?`<p class="muted salvage-description">${esc(c.description)}</p>`:''}
- ${projects.length?`<div><h3>Repairs & upgrades</h3>${projects.map(p=>projectCard(p,!previews&&item.state==='workshop')).join('')}</div>`:''}
- ${item.state==='workshop'&&projects.some(p=>['available','in_progress'].includes(p.status))?'<p class="footer-note">Roll your construction check at the table, then select its result. Each attempt spends the listed materials (Failure spends half of each, rounded down).</p>':''}
- </div><div class="salvage-actions${previews&&item.state==='unclaimed'?' discover-actions':''} actions">${actions}</div></div>`;
+ ${workProjects.length?`<div><h3>${item.state==='building'?'Construction':'Repairs & upgrades'}</h3>${workProjects.map(p=>projectCard(p,!previews&&['workshop','building'].includes(item.state))).join('')}</div>`:''}
+ ${['workshop','building'].includes(item.state)&&projects.some(p=>['available','in_progress'].includes(p.status))?'<p class="footer-note">Roll your construction check at the table, then select its result. Each attempt spends the listed materials (Failure spends half of each, rounded down).</p>':''}
+ </div>${actions?`<div class="salvage-actions${previews&&item.state==='unclaimed'?' discover-actions':''} actions">${actions}</div>`:''}</div>`;
  if(!dialog.open)dialog.showModal();
 }
 function openItem(id){S.preview=null;S.selected=id;renderDetail();dialog.scrollTop=0}
@@ -550,11 +577,23 @@ async function perform(fn){
  try{await fn()}catch(e){toast(niceError(e),true)}finally{S.busy=false}
 }
 document.addEventListener('click',e=>{
- const tab=e.target.closest('[data-tab]');if(tab){if(tab.dataset.tab==='crew'&&!isDM())return;S.tab=tab.dataset.tab;S.search='';S.filter='all';renderPage();return}
+ const tab=e.target.closest('[data-tab]');if(tab){if(tab.dataset.tab==='crew'&&!isDM())return;S.tab=tab.dataset.tab;S.buildView=false;S.search='';S.filter='all';renderPage();return}
  const b=e.target.closest('[data-action]');if(!b)return;const {action,id,destination}=b.dataset;
  if(action==='open'){openItem(id);return}if(action==='close'){stopScanCamera();dialog.close();return}if(action==='scan'){scanDialog();return}if(action==='scan-retry'){void startScanCamera();return}
  if(action==='rename-hulk'){editHulkName();return}if(action==='cancel-rename'){cancelHulkName();return}
  if(action==='refresh-crew'){if(isDM())perform(()=>refresh());return}
+ if(action==='dm-view'){if(isDM()&&['crew','blueprints'].includes(id)){S.dmView=id;renderPage()}return}
+ if(action==='build-catalogue'){if(S.tab==='workshop'){S.buildView=true;renderPage()}return}
+ if(action==='workshop-inventory'){S.buildView=false;renderPage();return}
+ if(action==='start-blueprint'){
+   if(S.busy||b.disabled||S.tab!=='workshop')return;
+   b.disabled=true;
+   perform(async()=>{
+     try{const component=await rpc('start_blueprint',{p_team:S.member.team_id,p_blueprint:id});await refresh();if(perItem(component))openItem(component)}
+     catch(err){await refresh().catch(()=>{});throw err}
+     finally{if(b.isConnected)b.disabled=false}
+   });return;
+ }
  if(action==='adjust-resource'){
    if(b.disabled||!S.member||!canEngineer())return;
    const team=S.member.team_id,delta=Number(b.dataset.delta);
@@ -596,9 +635,10 @@ document.addEventListener('click',e=>{
    perform(async()=>{
      try{
        const r=await rpc('record_work_result',{p_team:S.member.team_id,p_project:id,p_outcome:outcome});
+       if(r.built)closeTransferredItem();
        await refresh();if(dialog.open&&!S.preview)renderDetail();
        const spent=[['Scrap',r.scrap_spent],['Oil',r.oil_spent],['Crystals',r.crystals_spent]].filter(([,v])=>v>0).map(([name,v])=>v+' '+name).join(', ');
-       toast((r.completed?'Project completed!':`+${r.gained} Progress (${r.progress}/${r.required}).`)+(spent?' Spent '+spent+'.':' No materials spent.'));
+       toast((r.built?'Construction complete! Component added to Workshop.':r.completed?'Project completed!':`+${r.gained} Progress (${r.progress}/${r.required}).`)+(spent?' Spent '+spent+'.':' No materials spent.'));
      }catch(err){
        await refresh().catch(()=>{});
        throw err;
@@ -619,6 +659,17 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&e.target.id==='hulk
 document.addEventListener('change',e=>{
  if(e.target.id==='filter'){S.filter=e.target.value;renderPage();return}
  const input=e.target;
+ if(input.matches('[data-blueprint-toggle]')){
+   const enabled=input.checked;
+   if(!isDM()||S.busy){input.checked=!enabled;return}
+   const blueprint=input.dataset.blueprintToggle;
+   document.querySelectorAll('[data-blueprint-toggle]').forEach(x=>x.disabled=true);
+   perform(async()=>{
+     try{await rpc('set_blueprint_enabled',{p_team:S.member.team_id,p_blueprint:blueprint,p_enabled:enabled});await refresh();}
+     catch(err){input.checked=!enabled;await refresh().catch(()=>{});throw err}
+     finally{document.querySelectorAll('[data-blueprint-toggle]').forEach(x=>x.disabled=false)}
+   });return;
+ }
  if(input.matches('[data-crew-permission]')){
    const enabled=input.checked;
    if(!isDM()||S.busy){input.checked=!enabled;return}
