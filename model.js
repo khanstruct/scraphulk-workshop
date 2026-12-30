@@ -25,7 +25,7 @@ export function effective(item,items,projectList,includeModifiers=true){
     const mod=effective(m,items,projectList,false);for(const e of mod.modifier_effects??[])applyEffect(result,e);
   }
   result.weight=Math.max(0,Number(result.weight)||0);result.hp=Math.max(0,Number(result.hp)||0);
-  if(result.base_energy_cost!=null)result.base_energy_cost=Math.max(1,Number(result.base_energy_cost)||1);
+  if(result.base_energy_cost!=null)result.base_energy_cost=Number(result.base_energy_cost)===0&&Number(item.energy_cost_override??d.base_energy_cost)===0?0:Math.max(1,Number(result.base_energy_cost)||1);
   return result;
 }
 export function mountedComponents(items,projects){
@@ -54,12 +54,14 @@ export function computeOverview(items,projects){
   const chassis=devices.find(x=>x.category==='structure'&&x.subcategory==='chassis');
   const engine=devices.find(x=>x.category==='power'&&x.subcategory==='engine');
   const movement=devices.filter(x=>x.category==='movement');
-  const load=installed.reduce((sum,x)=>sum+((x.id===chassis?.id||x.category==='movement'||(x.kind==='modifier'&&byId.get(x.parent_component_id)?.category==='movement'))?0:x.weight),0);
-  const weight=installed.reduce((s,x)=>s+x.weight,0);
+  const couplerWeight=Math.floor(installed.filter(x=>x.slug==='station-coupler').reduce((sum,x)=>sum+x.weight,0));
+  const otherParts=installed.filter(x=>x.slug!=='station-coupler');
+  const load=otherParts.reduce((sum,x)=>sum+((x.id===chassis?.id||x.category==='movement'||(x.kind==='modifier'&&byId.get(x.parent_component_id)?.category==='movement'))?0:x.weight),couplerWeight);
+  const weight=otherParts.reduce((s,x)=>s+x.weight,couplerWeight);
   const nominalTorque=movement.map(x=>Number(x.stats.torque)||0).sort((a,b)=>b-a).reduce((sum,torque,index)=>sum+Math.max(0,torque-2*index),0);
   const efficiency=Number(engine?.stats.efficiency)||0;
-  const movementCosts=movement.map(x=>Number(x.base_energy_cost)).sort((a,b)=>b-a);
-  const movementBaseEnergy=movementCosts.length&&movementCosts.every(cost=>Number.isFinite(cost)&&cost>0)
+  const movementCosts=movement.map(x=>x.base_energy_cost==null?NaN:Number(x.base_energy_cost)).sort((a,b)=>b-a);
+  const movementBaseEnergy=movementCosts.length&&movementCosts.every(cost=>Number.isFinite(cost)&&cost>=0)
     ? movementCosts.reduce((sum,cost,index)=>sum+(index===0?cost:Math.ceil(cost/2)),0):null;
   const movementEnergy=energyCost(movementBaseEnergy,efficiency);
   const tireLoss=movement.reduce((sum,x)=>sum+(flatTireProfile(x)?.loss??0),0);
@@ -84,7 +86,7 @@ export function computeOverview(items,projects){
   return {hp,ac,capacity,load,weight,torque,nominalTorque,tireLoss,speed:valid?baseSpeed+Math.floor((torque-weight)/5)*5:0,efficiency,movementBaseEnergy,movementEnergy,
     battery:sum('energy_capacity','battery'),capacitor:sum('protected_energy','capacitor'),operators:sum('operator_capacity','operator_station'),missing,warnings};
 }
-export function energyCost(base,efficiency){return base==null?null:Math.max(1,base-efficiency)}
+export function energyCost(base,efficiency){return base==null?null:Number(base)===0?0:Math.max(1,base-efficiency)}
 export function compatibility(mod,device){
   if(mod.kind!=='modifier'||device.kind==='modifier')return false;
   const c=mod.compatibility??{};

@@ -264,3 +264,6 @@
 .modifier-compatibility{font-size:13px;color:var(--muted)}
 .modifier-compatibility strong{color:var(--ink)}
 .modifier-compatibility p{margin-top:5px}
+
+/* Operator station controls */
+.station-controls{display:grid;gap:12px;padding:14px;border:1px solid var(--border);border-radius:8px;background:var(--surface2)}.station-controls .form{gap:9px}.station-controls .form select{width:100%}.station-controls .btn.small{justify-self:start}.station-link-row{display:flex;justify-content:space-between;align-items:center;gap:10px;border-bottom:1px solid var(--border);padding:8px 0}.station-link-row small{display:block}.station-action{display:grid;gap:7px;padding:10px 0}.station-action .btn{justify-self:start}.station-statblock .hulk-statblock-header{display:flex;align-items:start;justify-content:space-between;gap:10px;flex-wrap:wrap}.station-statblock .hulk-statblock-header p{margin-top:4px}.station-statblock .hulk-traits{margin-top:14px}.station-statblock .hulk-core{grid-template-columns:repeat(3,minmax(0,1fr))}

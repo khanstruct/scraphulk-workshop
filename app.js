@@ -1,9 +1,9 @@
-import {categoryInfo,labelize,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,flatTireProfile,componentTraits,overviewTraits,missingWorkMaterials,resourceList} from './model.js?v=514d7ada';
+import {categoryInfo,labelize,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,flatTireProfile,componentTraits,overviewTraits,missingWorkMaterials,resourceList} from './model.js?v=station-20261230';
 
 const SUPABASE_URL='https://ldvphdtvuwemmnolnsjy.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY='sb_publishable_KX1j-PNq_AylKzphq_YCUQ_uzAHvJMR';
 const app=document.querySelector('#app'), tabs=document.querySelector('#tabs'), dialog=document.querySelector('#detail'), dc=document.querySelector('#detail-content'), conn=document.querySelector('#connection'), toastEl=document.querySelector('#toast');
-const S={api:null,team:null,member:null,userId:null,crew:[],blueprints:[],salvageQuotes:{},buildView:false,dmView:'crew',blueprintFilter:'all',items:[],projects:[],tab:'overview',selected:null,preview:null,modifierPicker:null,filter:'all',search:'',busy:false,live:false,channel:null,refreshTimer:null,invite:readInvite(),card:readCard()};
+const S={api:null,team:null,member:null,userId:null,crew:[],stationCrew:[],blueprints:[],salvageQuotes:{},buildView:false,dmView:'crew',blueprintFilter:'all',items:[],projects:[],tab:'overview',selected:null,preview:null,modifierPicker:null,filter:'all',search:'',busy:false,live:false,channel:null,refreshTimer:null,invite:readInvite(),card:readCard()};
 const memberFields='team_id,user_id,role,display_name,can_pilot,can_engineer';
 const isDM=(m=S.member)=>m?.role==='dm';
 const canPilot=(m=S.member)=>isDM(m)||m?.can_pilot===true;
@@ -45,19 +45,20 @@ async function refresh(render=true){
  if(!S.member)return;
  const tid=S.member.team_id;
  const previous=perItem(S.selected);
- const [teamRes,itemRes,memberRes,blueprints,salvageQuotes]=await Promise.all([
+ const [teamRes,itemRes,memberRes,blueprints,salvageQuotes,stationCrew]=await Promise.all([
    S.api.from('teams').select('*').eq('id',tid).single(),
    S.api.from('components').select('*,definition:component_definitions(*)').eq('team_id',tid).order('created_at'),
    S.api.from('team_members').select(memberFields).eq('team_id',tid).eq('user_id',S.userId).single(),
    rpc('list_blueprints',{p_team:tid}),
-   rpc('list_salvage_quotes',{p_team:tid})
+   rpc('list_salvage_quotes',{p_team:tid}),
+   rpc('list_station_crew',{p_team:tid})
  ]);
  const member=requireResult(memberRes);
  const crew=isDM(member)?requireResult(await S.api.from('team_members').select(memberFields).eq('team_id',tid).order('created_at')):[];
  const team=requireResult(teamRes),items=requireResult(itemRes)??[];
  const ids=items.map(x=>x.id);
  const projects=ids.length?requireResult(await S.api.from('construction_projects').select('*').in('component_id',ids).order('created_at')):[];
- S.team=team;S.member=member;S.crew=crew??[];S.blueprints=blueprints??[];S.salvageQuotes=salvageQuotes??{};S.items=items;S.projects=projects??[];
+ S.team=team;S.member=member;S.crew=crew??[];S.stationCrew=stationCrew??[];S.blueprints=blueprints??[];S.salvageQuotes=salvageQuotes??{};S.items=items;S.projects=projects??[];
  if(render){if(dialog.open&&previous&&((previous.state==='building'&&perItem(previous.id)?.state==='workshop')||(previous.state==='workshop'&&perItem(previous.id)?.state==='salvaged')))closeTransferredItem();renderPage();if(dialog.open&&!S.preview&&S.selected&&!dialog.contains(document.activeElement?.closest('form')))renderDetail();}
 }
 function subscribe(){
@@ -126,7 +127,7 @@ function statSummary(c){
 function itemCard(item){
  const c=effectiveItem(item),cat=categoryInfo[c.category]??['Component','◇'],image=c.image_url?getImage(c.image_url):null;
  const sub=labelize(c.subcategory),mod=c.kind==='modifier'?' · Modifier':'',count=S.items.filter(x=>x.parent_component_id===item.id).length,meta=cardPresentation(item,S.projects,S.items);
- return `<button type="button" class="component-card category-${esc(c.category)}" data-action="open" data-id="${esc(item.id)}"><span class="thumb">${image?`<img src="${esc(image)}" alt="">`:esc(cat[1])}</span><span><span class="name">${esc((meta.upgraded?'Upgraded ':'')+c.name)}</span><br><span class="kind">${esc(sub+mod)}${count?' · '+count+' attached':''}</span><br><span class="meta">${esc(statSummary(c))} · <span class="condition ${meta.building?'building':meta.damaged?'damaged':'ready'}">${meta.condition}</span></span></span><span class="arrow" aria-hidden="true">›</span></button>`
+ return `<button type="button" class="component-card category-${esc(c.category)}" data-action="open" data-id="${esc(item.id)}"><span class="thumb">${image?`<img src="${esc(image)}" alt="">`:esc(cat[1])}</span><span><span class="name">${esc((meta.upgraded?'Upgraded ':'')+c.name)}</span><br><span class="kind">${esc(sub+mod)}${count?' · '+count+' attached':''}${item.state==='installed'&&c.subcategory==='operator_station'&&(item.operator_ids??[]).length?' · '+esc(item.operator_ids.map(stationOperatorName).join(', ')):''}</span><br><span class="meta">${esc(statSummary(c))} · <span class="condition ${meta.building?'building':meta.damaged?'damaged':'ready'}">${meta.condition}</span></span></span><span class="arrow" aria-hidden="true">›</span></button>`
 }
 function listCards(items,empty){return items.length?`<div class="component-grid">${items.map(itemCard).join('')}</div>`:`<div class="empty">${esc(empty)}</div>`}
 const sortItems=items=>[...items].sort((a,b)=>String(a.definition?.category??'').localeCompare(String(b.definition?.category??''))||cName(a).localeCompare(cName(b)));
@@ -214,6 +215,45 @@ function hulkCore(label,value,tone='neutral',cost=null,baseCost=null,note=''){
 function hulkSpec(label,value,tone='neutral',note=''){
  return `<div class="hulk-spec"><dt>${esc(label)}</dt><dd><span class="value-${esc(tone)}">${esc(value)}</span>${note?`<small>${esc(note)}</small>`:''}</dd></div>`;
 }
+
+const isStation=item=>item?.definition?.kind==='device'&&item?.definition?.subcategory==='operator_station';
+const installedStations=()=>S.items.filter(c=>c.state==='installed'&&isStation(c));
+const stationOperatorName=id=>S.stationCrew.find(m=>m.user_id===id)?.display_name??'Crew member';
+const stationCouplers=station=>S.items.filter(c=>c.state==='attached'&&c.parent_component_id===station.id&&c.definition?.slug==='station-coupler'&&c.is_functional).length;
+function stationTargets(){
+ const actions=overviewActions(S.items,S.projects).filter(a=>perItem(a.id)?.definition?.category!=='movement'),o=computeOverview(S.items,S.projects);
+ if(S.items.some(x=>x.state==='installed'&&x.definition?.category==='movement'&&x.definition?.kind==='device'&&x.is_functional)){
+   actions.unshift({id:'movement',name:'Movement',cost:o.movementEnergy,custom:'Move up to '+o.speed+' ft. Torque '+o.torque+'; Total Weight '+o.weight+'.'});
+ }
+ return actions;
+}
+function stationActionRow(a){
+ const cost=a.cost==null?'—':a.cost;
+ const parts=a.id==='movement'?S.items.filter(x=>x.state==='installed'&&x.definition?.category==='movement'):[perItem(a.id)].filter(Boolean);
+ const details=[...new Map(parts.flatMap(p=>componentTraits(effectiveItem(p))).map(t=>[t.key,t])).values()];
+ return `<article class="hulk-trait station-action"><p><strong class="value-negative" title="Adjusted energy cost">⚡︎ ${esc(cost)}</strong> <strong><em>${esc(a.name)}.</em></strong> ${a.custom?esc(a.custom):`<em>${esc(a.type)}:</em> ${esc(a.details)}${a.damage?' <em>Hit:</em> '+esc(a.damage):''}`}</p>${details.map(t=>`<p class="small"><strong>${esc(t.name)}.</strong> ${esc(t.description)}</p>`).join('')}${a.id==='movement'?'':btn('View component','open',a.id,'secondary small')}</article>`;
+}
+function renderStationControls(item,c){
+ const installing=item.state==='workshop',capacity=Math.max(1,Math.floor(n(c.stats.operator_capacity)||1));
+ if(!item.is_functional)return '';
+ const taken=new Set(installedStations().filter(s=>s.id!==item.id).flatMap(s=>s.operator_ids??[])),available=S.stationCrew.filter(m=>!taken.has(m.user_id));
+ const selected=item.operator_ids?.length?item.operator_ids:[available.find(m=>m.user_id===S.userId)?.user_id??available[0]?.user_id??''];
+ const fields=Array.from({length:capacity},(_,i)=>`<label>Operator${capacity>1?' '+(i+1):''}<select name="operator" ${i===0?'required':''}><option value="">${i===0?'Choose an operator':'Unoccupied'}</option>${available.map(m=>`<option value="${esc(m.user_id)}"${selected[i]===m.user_id?' selected':''}>${esc(m.display_name)}</option>`).join('')}</select></label>`).join('');
+ const assignment=`<section class="station-controls"><h3>${installing?'Assign operator and install':'Assigned operators'}</h3>${available.length?`<form id="station-operator-form" class="form" data-station="${esc(item.id)}" data-install="${installing}">${fields}<button type="submit" class="btn">${installing?'Install on Scraphulk':'Save operator assignment'}</button></form>`:'<p class="muted">No unassigned player profiles. Have the crew join the workshop first.</p>'}${btn('Refresh crew','refresh-station-crew',item.id,'secondary small')}</section>`;
+ if(installing)return assignment;
+ const targets=stationTargets(),links=item.station_links??[],shared=item.coupled_links??[],free=stationCouplers(item)-shared.length;
+ const linked=links.map(key=>{const target=targets.find(x=>x.id===key);return `<div class="station-link-row"><div><strong>${esc(target?.name??(key==='movement'?'Movement':cName(perItem(key)??{})))}</strong><small class="muted">${shared.includes(key)?'Shared via Coupler':'Primary control'}${target?'':' · Unavailable'}</small></div>${btn('Unlink','station-unlink',item.id,'secondary small','data-target="'+esc(key)+'"')}</div>`}).join('');
+ const options=targets.filter(t=>!links.includes(t.id)).map(t=>{const other=installedStations().find(s=>s.id!==item.id&&(s.station_links??[]).includes(t.id));return `<option value="${esc(t.id)}"${other&&free<1?' disabled':''}>${esc(t.name+(other?(free>0?' · Shared control':' · Requires Coupler'):''))}</option>`}).join('');
+ return assignment+`<section class="station-controls"><h3>Connected actions</h3><p class="muted small">Couplers: ${shared.length} / ${stationCouplers(item)} shared links</p>${linked||'<p class="muted">No actions connected.</p>'}${options?`<form id="station-link-form" class="form" data-station="${esc(item.id)}"><label>Connect action<select name="target" required><option value="">Choose an action</option>${options}</select></label><button type="submit" class="btn">Link to station</button></form>`:'<p class="muted small">No additional mounted actions to connect.</p>'}</section>`;
+}
+function renderStation(){
+ const seat=installedStations().find(s=>(s.operator_ids??[]).includes(S.userId));
+ const header='<div class="toolbar"><h1>Operator Station</h1>'+btn('Open salvage card','scan','','secondary')+'</div>';
+ if(!seat)return header+'<div class="panel empty"><h2>No station assigned</h2><p>Install an operator station from the Workshop and select your character, or ask your crew to assign you to an installed station.</p>'+btn('Refresh station','refresh-station-crew','','secondary')+'</div>';
+ const c=effectiveItem(seat),links=seat.station_links??[],actions=stationTargets().filter(a=>links.includes(a.id)),traits=componentTraits(c),other=(seat.operator_ids??[]).filter(id=>id!==S.userId);
+ return header+`<article class="hulk-statblock station-statblock"><header class="hulk-statblock-header"><div><h2>${esc(S.member.display_name)}</h2><p>${esc(c.name)}</p>${other.length?'<p class="muted">Shared with '+esc(other.map(stationOperatorName).join(', '))+'</p>':''}</div>${btn('Manage Station','open',seat.id,'secondary small')}</header><dl class="hulk-core">${hulkCore('Operators',(seat.operator_ids??[]).length+' / '+(c.stats.operator_capacity??1))}${hulkCore('HP','+'+c.hp,'positive')}${hulkCore('Weight',c.weight,'negative')}</dl>${!seat.is_functional?'<div class="notice error">Station is inoperable.</div>':''}${traits.length?`<section class="hulk-traits"><h2>Station traits</h2>${traits.map(t=>traitCard(t)).join('')}</section>`:''}<section class="hulk-traits hulk-actions"><h2>Actions</h2>${seat.is_functional&&actions.length?actions.map(stationActionRow).join(''):'<p class="muted">No available connected actions. Open Manage Station to link installed components.</p>'}</section></article>`;
+}
+
 function renderOverview(){
  const o=computeOverview(S.items,S.projects);
  const installed=sortItems(S.items.filter(c=>c.state==='installed'));
@@ -289,6 +329,8 @@ function renderDM(){
 function syncMemberUI(){
  const crewTab=tabs.querySelector('[data-tab="crew"]');
  if(crewTab)crewTab.hidden=!isDM();
+ const stationTab=tabs.querySelector('[data-tab="station"]');if(stationTab)stationTab.hidden=isDM();
+ if(S.tab==='station'&&isDM())S.tab='overview';
  if(S.tab==='crew'&&!isDM())S.tab='overview';
  const identity=document.querySelector('#member-identity');
  if(identity){identity.hidden=!S.member;identity.textContent=S.member?((S.member.display_name||'Crew member')+' · '+crewRole(S.member)):'';identity.title=identity.textContent;}
@@ -299,7 +341,7 @@ function renderPage(){
  // Leave an authorized name editor intact during real-time inventory updates.
  if(S.tab==='overview'&&canPilot()&&app.querySelector('#hulk-name-form'))return;
  const old=document.activeElement?.id==='search'?[document.activeElement.selectionStart,document.activeElement.selectionEnd]:null;
- app.innerHTML=S.tab==='overview'?renderOverview():S.tab==='crew'?renderDM():S.tab==='workshop'&&S.buildView?renderBuildCatalogue():renderInventory();tabs.querySelectorAll('button').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===S.tab)));
+ app.innerHTML=S.tab==='station'?renderStation():S.tab==='overview'?renderOverview():S.tab==='crew'?renderDM():S.tab==='workshop'&&S.buildView?renderBuildCatalogue():renderInventory();tabs.querySelectorAll('button').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===S.tab)));
  if(old){const input=document.querySelector('#search');if(input){input.focus();input.setSelectionRange(...old)}}
 }
 function editHulkName(){
@@ -407,13 +449,13 @@ function modifierCompatibilityText(c){
  const rules=c.compatibility??{},categories=(rules.categories??[]).map(x=>categoryInfo[x]?.[0]??labelize(x)),subcategories=(rules.subcategories??[]).map(labelize);
  return [...categories,...subcategories].join(' or ')||'Any compatible device';
 }
-function modifierEffectsText(c){return (c.modifier_effects??[]).map(effectText).join(' · ')}
+function modifierEffectsText(c){return c.slug==='station-coupler'?'1 shared control link':(c.modifier_effects??[]).map(effectText).join(' · ')}
 function slotOccupant(hostId,slot){return S.items.find(x=>x.state==='attached'&&x.parent_component_id===hostId&&Number(x.modifier_slot)===slot)}
 function canChooseModifier(host){return !!host&&['storage','workshop','installed'].includes(host.state)&&modifierSlotCount(effectiveItem(host))>0}
 function availableModifiers(host){
  if(!canChooseModifier(host))return [];
  const parent=effectiveItem(host),assigned=new Set(S.items.filter(x=>x.state==='attached'&&x.parent_component_id===host.id).map(x=>x.definition_id));
- return S.items.filter(x=>['storage','workshop'].includes(x.state)&&x.is_functional&&!assigned.has(x.definition_id)&&!cardPresentation(x,S.projects,S.items).damaged&&compatibility(effectiveItem(x),parent))
+ return S.items.filter(x=>['storage','workshop'].includes(x.state)&&x.is_functional&&(!assigned.has(x.definition_id)||x.definition?.slug==='station-coupler')&&!cardPresentation(x,S.projects,S.items).damaged&&compatibility(effectiveItem(x),parent))
   .sort((a,b)=>cName(a).localeCompare(cName(b),undefined,{sensitivity:'base'}));
 }
 function renderModifierSlots(item,c,previews){
@@ -476,7 +518,7 @@ function renderDetail(){
  else if(item.state==='installed')actions=btn('Send to Workshop','move',item.id,'secondary','data-destination="workshop"')+btn('Send to Storage','move',item.id,'secondary','data-destination="storage"');
  else if(item.state==='attached')actions=btn('Remove from Component','remove-modifier',item.id,'','data-destination="workshop"')+btn('Remove to Storage','remove-modifier',item.id,'secondary','data-destination="storage"');
  else if(item.state==='workshop'){
-  if(!isModifier)actions=btn('Install on Scraphulk','move',item.id,'','data-destination="installed"'+(!item.is_functional?' disabled':''));
+  if(!isModifier&&c.subcategory!=='operator_station')actions=btn('Install on Scraphulk','move',item.id,'','data-destination="installed"'+(!item.is_functional?' disabled':''));
   actions+=btn('Return to Storage','move',item.id,'secondary','data-destination="storage"');
  }
  dc.innerHTML=`<div class="salvage-card category-${esc(c.category)}"><div class="salvage-close-wrap"><button class="close salvage-close" data-action="close" aria-label="Close">×</button></div>
@@ -491,6 +533,7 @@ function renderDetail(){
  ${previews&&item.state==='unclaimed'?salvageBundleView(item):''}
  ${flatTireTracker(c,item,previews)}
  ${renderModifierSlots(item,c,previews)}
+ ${!previews&&c.subcategory==='operator_station'&&['workshop','installed'].includes(item.state)?renderStationControls(item,c):''}
  ${c.description&&!c.description.startsWith('Prototype')?`<p class="muted salvage-description">${esc(c.description)}</p>`:''}
  ${blueprint?`<div><h3>Construction</h3>${workProjects.filter(p=>p.action_type==='fabricate').map(p=>projectCard(p,false)).join('')}</div>${workProjects.some(p=>p.action_type==='upgrade')?`<div><h3>Available upgrades</h3>${workProjects.filter(p=>p.action_type==='upgrade').map(p=>projectCard(p,false)).join('')}</div>`:''}`:workProjects.length?`<div><h3>${item.state==='building'?'Construction':'Repairs & upgrades'}</h3>${workProjects.map(p=>projectCard(p,!previews&&['workshop','building'].includes(item.state))).join('')}</div>`:''}
  ${['workshop','building'].includes(item.state)&&workProjects.some(p=>['available','in_progress'].includes(p.status))?'<p class="footer-note">Roll your construction check at the table, then select its result. Each attempt spends the listed materials (Failure spends half of each, rounded down).</p>':''}
@@ -650,9 +693,11 @@ async function perform(fn){
  try{await fn()}catch(e){toast(niceError(e),true)}finally{S.busy=false}
 }
 document.addEventListener('click',e=>{
- const tab=e.target.closest('[data-tab]');if(tab){if(tab.dataset.tab==='crew'&&!isDM())return;S.tab=tab.dataset.tab;S.buildView=false;S.search='';S.filter='all';renderPage();return}
+ const tab=e.target.closest('[data-tab]');if(tab){if(tab.dataset.tab==='crew'&&!isDM()||tab.dataset.tab==='station'&&isDM())return;S.tab=tab.dataset.tab;S.buildView=false;S.search='';S.filter='all';renderPage();return}
  const b=e.target.closest('[data-action]');if(!b)return;const {action,id,destination}=b.dataset;
  if(action==='open'){openItem(id);return}if(action==='close'){stopScanCamera();dialog.close();return}if(action==='scan'){scanDialog();return}if(action==='scan-retry'){void startScanCamera();return}
+ if(action==='refresh-station-crew'){perform(async()=>{await refresh();if(id&&dialog.open&&S.selected===id)renderDetail();});return;}
+ if(action==='station-unlink'){if(S.busy||b.disabled)return;perform(async()=>{await rpc('set_station_link',{p_team:S.member.team_id,p_station:id,p_target:b.dataset.target,p_link:false});await refresh();if(dialog.open&&S.selected===id)renderDetail();toast('Control link removed.');});return;}
  if(action==='choose-modifier'){
    const host=perItem(id),slot=Number(b.dataset.slot);
    if(S.busy||b.disabled||S.preview||!canChooseModifier(host)||!Number.isInteger(slot)||slot<1||slot>modifierSlotCount(effectiveItem(host))||slotOccupant(id,slot))return;
@@ -769,6 +814,15 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('submit',e=>{
  const f=e.target;if(f.id==='join-form'){e.preventDefault();const submit=f.querySelector('button');submit.disabled=true;perform(async()=>{try{await join(f)}catch(x){showJoin(niceError(x));throw x}finally{submit.disabled=false}})}
+ else if(f.id==='station-operator-form'){
+   e.preventDefault();if(S.busy)return;const ids=new FormData(f).getAll('operator').filter(Boolean),id=f.dataset.station,install=f.dataset.install==='true';
+   if(!ids.length||new Set(ids).size!==ids.length){toast('Choose a different operator for each occupied seat.',true);return;}
+   perform(async()=>{await rpc('set_station_operators',{p_team:S.member.team_id,p_station:id,p_operators:ids,p_install:install});if(install)closeTransferredItem();await refresh();if(!install&&dialog.open&&S.selected===id)renderDetail();toast(install?'Station installed.':'Operator assignment saved.');});
+ }
+ else if(f.id==='station-link-form'){
+   e.preventDefault();if(S.busy)return;const id=f.dataset.station,target=new FormData(f).get('target');if(!target)return;
+   perform(async()=>{await rpc('set_station_link',{p_team:S.member.team_id,p_station:id,p_target:target,p_link:true});await refresh();if(dialog.open&&S.selected===id)renderDetail();toast('Action linked.');});
+ }
  else if(f.id==='scan-form'){e.preventDefault();showScannedCard(new FormData(f).get('card'),f)}
  else if(f.id==='hulk-name-form'){e.preventDefault();void saveHulkName(f)}
 
