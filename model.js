@@ -20,8 +20,12 @@ export function effective(item,items,projectList,includeModifiers=true){
     weight:item.weight_override??d.weight??0,hp:item.hp_override??d.hp??0,base_energy_cost:item.energy_cost_override??d.base_energy_cost??null,
     stats:{...clone(d.stats??{}),...clone(item.stats_overrides??{})},
     special_features:clone(item.feature_overrides??d.special_features??[]),compatibility:clone(d.compatibility??{}),modifier_effects:clone(d.modifier_effects??[])};
-  const done=projectList.filter(p=>p.component_id===item.id&&p.status==='completed').sort((a,b)=>String(a.completed_at??'').localeCompare(String(b.completed_at??''))||String(a.id).localeCompare(String(b.id)));
+  const done=projectList.filter(p=>p.component_id===item.id&&p.status==='completed'&&!(p.action_type==='repair'&&p.damage_effects!=null)).sort((a,b)=>String(a.completed_at??'').localeCompare(String(b.completed_at??''))||String(a.id).localeCompare(String(b.id)));
   for(const p of done)for(const e of p.effects??[])applyEffect(result,e);
+  // A new DM-inflicted fault subtracts from the current stats only while open.
+  // Legacy repairs retain their original additive restoration of damaged base overrides.
+  const faults=projectList.filter(p=>p.component_id===item.id&&p.action_type==='repair'&&['available','in_progress'].includes(p.status)&&p.damage_effects!=null).sort((a,b)=>String(a.created_at??'').localeCompare(String(b.created_at??''))||String(a.id).localeCompare(String(b.id)));
+  for(const p of faults)for(const e of p.damage_effects)applyEffect(result,e);
   if(includeModifiers)for(const m of items.filter(x=>x.parent_component_id===item.id&&x.state==='attached').sort((a,b)=>Number(a.modifier_slot??0)-Number(b.modifier_slot??0)||String(a.id).localeCompare(String(b.id)))){
     const mod=effective(m,items,projectList,false);for(const e of mod.modifier_effects??[])applyEffect(result,e);
   }
@@ -112,6 +116,26 @@ export function cardPresentation(item,projects,items=[]){
 export function statChanges(meta,paths){
   const matches=p=>(p.effects??[]).some(e=>paths.includes(e.path));
   return {upgrade:meta.upgrades.filter(matches),repair:meta.repairs.filter(matches)};
+}
+// Definition-level repair options are revealed only to the DM. Existing instance
+// repairs (including salvage-specific faults) are reused instead of duplicated.
+export function visibleRepairProjects(item,projects,definitions,dm){
+  const repairs=projects.filter(p=>p.action_type==='repair'&&['available','in_progress','completed'].includes(p.status));
+  if(!dm)return repairs.filter(p=>p.status!=='completed');
+  const d=item.definition??{};
+  const matches=u=>{
+    if(u.action_type!=='repair')return false;
+    if(u.component_definition_id!=null)return u.component_definition_id===item.definition_id;
+    const c=u.compatibility??{};
+    if(!Object.keys(c).length)return false;
+    const cats=c.categories??[],subs=c.subcategories??[],tags=c.tags??[];
+    return ((!cats.length&&!subs.length)||cats.includes(d.category)||subs.includes(d.subcategory))
+      &&tags.every(t=>(d.tags??[]).includes(t))&&(c.magical==null||Boolean(d.magical)===c.magical);
+  };
+  const templates=(definitions??[]).filter(u=>matches(u)&&!projects.some(p=>p.action_type==='repair'&&(p.upgrade_definition_id===u.id||p.name===u.name)))
+    .map(u=>({...u,component_id:item.id,progress:0,status:'healthy',template:true,
+      canInflict:u.damage_effects!=null||(u.effects??[]).every(e=>e.op==='add'&&typeof e.value==='number')}));
+  return [...repairs,...templates].sort((a,b)=>Number(['available','in_progress'].includes(b.status))-Number(['available','in_progress'].includes(a.status))||String(a.name).localeCompare(String(b.name)));
 }
 export const featureInfo={
   exposed:['Exposed','negative'],
@@ -237,3 +261,4 @@ export function missingWorkMaterials(project,team,outcome){
 export function resourceList(names){
   return new Intl.ListFormat('en-US',{style:'long',type:'conjunction'}).format(names);
 }
+

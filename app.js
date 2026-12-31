@@ -1,9 +1,9 @@
-import {categoryInfo,labelize,subcategoryLabel,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,flatTireProfile,componentTraits,overviewTraits,missingWorkMaterials,resourceList,hitLocationTable,hitRange} from './model.js?v=taxonomy-20261231';
+import {categoryInfo,labelize,subcategoryLabel,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,flatTireProfile,componentTraits,overviewTraits,missingWorkMaterials,resourceList,hitLocationTable,hitRange,visibleRepairProjects} from './model.js?v=repair-damage-20261231';
 
 const SUPABASE_URL='https://ldvphdtvuwemmnolnsjy.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY='sb_publishable_KX1j-PNq_AylKzphq_YCUQ_uzAHvJMR';
 const app=document.querySelector('#app'), tabs=document.querySelector('#tabs'), dialog=document.querySelector('#detail'), dc=document.querySelector('#detail-content'), conn=document.querySelector('#connection'), toastEl=document.querySelector('#toast');
-const S={api:null,team:null,member:null,userId:null,crew:[],stationCrew:[],blueprints:[],salvageQuotes:{},buildView:false,dmView:'crew',blueprintFilter:'all',items:[],projects:[],tab:'overview',selected:null,preview:null,modifierPicker:null,filter:'all',search:'',busy:false,live:false,channel:null,refreshTimer:null,invite:readInvite(),card:readCard()};
+const S={api:null,team:null,member:null,userId:null,crew:[],stationCrew:[],blueprints:[],repairDefinitions:[],salvageQuotes:{},buildView:false,dmView:'crew',blueprintFilter:'all',items:[],projects:[],tab:'overview',selected:null,preview:null,modifierPicker:null,filter:'all',search:'',busy:false,live:false,channel:null,refreshTimer:null,invite:readInvite(),card:readCard()};
 const memberFields='team_id,user_id,role,display_name,can_pilot,can_engineer';
 const isDM=(m=S.member)=>m?.role==='dm';
 const canPilot=(m=S.member)=>isDM(m)||m?.can_pilot===true;
@@ -54,11 +54,14 @@ async function refresh(render=true){
    rpc('list_station_crew',{p_team:tid})
  ]);
  const member=requireResult(memberRes);
- const crew=isDM(member)?requireResult(await S.api.from('team_members').select(memberFields).eq('team_id',tid).order('created_at')):[];
+ const [crew,repairDefinitions]=isDM(member)?await Promise.all([
+   S.api.from('team_members').select(memberFields).eq('team_id',tid).order('created_at').then(requireResult),
+   rpc('list_repair_definitions',{p_team:tid})
+ ]):[[],[]];
  const team=requireResult(teamRes),items=requireResult(itemRes)??[];
  const ids=items.map(x=>x.id);
  const projects=ids.length?requireResult(await S.api.from('construction_projects').select('*').in('component_id',ids).order('created_at')):[];
- S.team=team;S.member=member;S.crew=crew??[];S.stationCrew=stationCrew??[];S.blueprints=blueprints??[];S.salvageQuotes=salvageQuotes??{};S.items=items;S.projects=projects??[];
+ S.team=team;S.member=member;S.crew=crew??[];S.stationCrew=stationCrew??[];S.blueprints=blueprints??[];S.repairDefinitions=repairDefinitions??[];S.salvageQuotes=salvageQuotes??{};S.items=items;S.projects=projects??[];
  if(render){if(dialog.open&&previous&&((previous.state==='building'&&perItem(previous.id)?.state==='workshop')||(previous.state==='workshop'&&perItem(previous.id)?.state==='salvaged')))closeTransferredItem();renderPage();if(dialog.open&&!S.preview&&S.selected&&!dialog.contains(document.activeElement?.closest('form')))renderDetail();}
 }
 function subscribe(){
@@ -438,8 +441,8 @@ function flatTireTracker(c,item,previews){
  if(!tire||previews||!['installed','workshop'].includes(item.state))return '';
  return `<section class="tire-tracker"><h3>Flat tires</h3>${canEngineer()?'<p class="muted">Check a tire when it goes flat.</p>':''}${tireCheckboxes(c)}</section>`;
 }
-function projectCard(p,canWork){
- const done=p.status==='completed',percent=Math.min(100,Math.floor(100*n(p.progress)/Math.max(1,n(p.required_progress))));
+function projectCard(p,canWork,damageItem=null){
+ const repair=p.action_type==='repair',done=['completed','healthy'].includes(p.status),percent=Math.min(100,Math.floor(100*n(p.progress)/Math.max(1,n(p.required_progress))));
  const material=`<span>Scrap ${n(p.scrap_cost)}</span><span>Oil ${n(p.oil_cost)}</span><span>Crystals ${n(p.crystal_cost)}</span><span>DC ${n(p.dc)}</span>`;
  const changes=(p.effects??[]).map(e=>`<span class="effect-${changePolarity(e)}">${esc(effectText(e))}</span>`).join(' · ');
  const outcomes=[['nat1','Nat 1','Full cost · +0 Progress','bad'],['failure','Failure','Half cost · +0 Progress','bad'],['success','Success','Full cost · +1 Progress','good'],['nat20','Nat 20','Full cost · +2 Progress','great']];
@@ -450,7 +453,8 @@ function projectCard(p,canWork){
    const unavailable=missingWorkMaterials(p,S.team,key).length>0;
    return `<button type="button" class="work-result ${style}" data-action="record-result" data-id="${esc(p.id)}" data-outcome="${key}" aria-label="${label}"${unavailable?' disabled':''}><strong>${label}</strong><small>${hint}</small></button>`;
  }).join('')}</div>${missing.length?`<p class="work-shortage" role="status">Not enough ${esc(resourceList(missing))}${halfAffordable?'<small>Failure is still available at half cost.</small>':''}</p>`:''}`:'';
- return `<article class="project ${done?'is-complete':p.action_type==='repair'?'is-damaged':'is-optional'}"><div class="project-head"><h3>${esc(p.name)}</h3><span class="badge ${done?'complete':p.action_type==='repair'?'damage':''}">${done?'Complete':p.action_type==='fabricate'?'Construction':labelize(p.action_type)}</span></div><p class="muted small">${changes||esc(p.description)}</p><div class="costs"><span class="cost-label">Per attempt</span>${material}</div><div class="progressbar"><span style="width:${percent}%"></span></div><div class="status-line"><span>${Math.min(n(p.progress),n(p.required_progress))} / ${n(p.required_progress)} Progress</span></div>${controls}</article>`
+ const damageButton=repair&&done&&damageItem&&isDM()?btn('Damage','damage-repair',p.id,'danger full','data-component="'+esc(damageItem.id)+'" data-existing="'+String(!p.template)+'"'+(p.template&&!p.canInflict?' disabled title="This repair needs a configured damage effect."':'')):'';
+ return `<article class="project ${done?'is-complete':repair?'is-damaged':'is-optional'}"><div class="project-head"><h3>${esc(p.name)}</h3><span class="badge ${done?'complete':repair?'damage':''}">${done?(repair?'Ready':'Complete'):repair?'Damaged':p.action_type==='fabricate'?'Construction':labelize(p.action_type)}</span></div><p class="muted small">${changes||esc(p.description)}</p><div class="costs"><span class="cost-label">Per attempt</span>${material}</div>${repair&&done?'':`<div class="progressbar"><span style="width:${percent}%"></span></div><div class="status-line"><span>${Math.min(n(p.progress),n(p.required_progress))} / ${n(p.required_progress)} Progress</span></div>`}${controls}${damageButton?'<div class="repair-dm-action">'+damageButton+'</div>':''}</article>`
 }
 function salvageReward(yielded){
  return [['Scrap',yielded?.scrap],['Oil',yielded?.oil],['Conduit Crystals',yielded?.conduit_crystals]].filter(([,v])=>n(v)>0).map(([name,v])=>n(v)+' '+name).join(', ');
@@ -514,7 +518,10 @@ function renderDetail(){
  if(blueprint){meta.location='Blueprint';meta.condition=S.preview.enabled?'Available':'Locked';meta.damaged=!S.preview.enabled;}
  const title=(meta.upgraded?'Upgraded ':'')+c.name;
  // Fabrication recipes belong only to blueprint previews and active builds, never salvage cards.
- const workProjects=projects.filter(p=>p.action_type!=='fabricate'||blueprint||(!previews&&item.state==='building')).sort((a,b)=>Number(b.action_type==='repair')-Number(a.action_type==='repair'));
+ const repairProjects=visibleRepairProjects(temp,projects,S.repairDefinitions,isDM());
+ const workProjects=[...repairProjects,...projects.filter(p=>p.action_type!=='repair'&&(p.action_type!=='fabricate'||blueprint||(!previews&&item.state==='building')))];
+ const damageItem=isDM()&&!blueprint&&['storage','workshop','installed','attached','unclaimed'].includes(item.state)?item:null;
+ const workHeading=item.state==='building'?'Construction':repairProjects.length&&workProjects.some(p=>p.action_type==='upgrade')?'Repairs & upgrades':repairProjects.length?'Repairs':'Upgrades';
  const isModifier=c.kind==='modifier', stats=[salvageStat('Weight',c.weight,meta,['weight'],valuePolarity('weight',c.weight)),salvageStat('HP',`+${c.hp}`,meta,['hp'],valuePolarity('hp',c.hp))];
  if(c.base_energy_cost!=null){
    const mounted=!previews&&effectiveState(item)==='installed';
@@ -557,7 +564,7 @@ function renderDetail(){
  ${renderModifierSlots(item,c,previews)}
  ${!previews&&c.kind==='device'&&c.subcategory==='operator_station'&&['workshop','installed'].includes(item.state)?renderStationControls(item,c):''}
  ${c.description&&!c.description.startsWith('Prototype')?`<p class="muted salvage-description">${esc(c.description)}</p>`:''}
- ${blueprint?`<div><h3>Construction</h3>${workProjects.filter(p=>p.action_type==='fabricate').map(p=>projectCard(p,false)).join('')}</div>${workProjects.some(p=>p.action_type==='upgrade')?`<div><h3>Available upgrades</h3>${workProjects.filter(p=>p.action_type==='upgrade').map(p=>projectCard(p,false)).join('')}</div>`:''}`:workProjects.length?`<div><h3>${item.state==='building'?'Construction':'Repairs & upgrades'}</h3>${workProjects.map(p=>projectCard(p,!previews&&['workshop','building'].includes(item.state))).join('')}</div>`:''}
+ ${blueprint?`<div><h3>Construction</h3>${workProjects.filter(p=>p.action_type==='fabricate').map(p=>projectCard(p,false)).join('')}</div>${repairProjects.length?`<div><h3>Repairs</h3>${repairProjects.map(p=>projectCard(p,false)).join('')}</div>`:''}${workProjects.some(p=>p.action_type==='upgrade')?`<div><h3>Available upgrades</h3>${workProjects.filter(p=>p.action_type==='upgrade').map(p=>projectCard(p,false)).join('')}</div>`:''}`:workProjects.length?`<div><h3>${workHeading}</h3>${workProjects.map(p=>projectCard(p,!previews&&['workshop','building'].includes(item.state),damageItem)).join('')}</div>`:''}
  ${['workshop','building'].includes(item.state)&&workProjects.some(p=>['available','in_progress'].includes(p.status))?'<p class="footer-note">Roll your construction check at the table, then select its result. Each attempt spends the listed materials (Failure spends half of each, rounded down).</p>':''}
  ${!previews&&item.state==='workshop'?salvagePanel(item):''} `}
  </div>${actions?`<div class="salvage-actions${previews&&item.state==='unclaimed'?' discover-actions':''} actions">${actions}</div>`:''}</div>`;
@@ -832,6 +839,29 @@ document.addEventListener('click',e=>{
      }finally{buttons.forEach(([x,wasDisabled])=>{if(x.isConnected)x.disabled=wasDisabled})}
    });return;
  }
+ if(action==='damage-repair'){
+   if(!isDM()||S.busy||b.disabled||S.preview?.blueprint)return;
+   const componentId=b.dataset.component;
+   const preview=S.preview?.component, item=preview?.id===componentId?{...preview,definition:S.preview.definition}:perItem(componentId);
+   if(!item||!['unclaimed','storage','workshop','installed','attached'].includes(item.state))return;
+   const projects=preview?.id===componentId?S.preview.projects??[]:ownProjects(componentId);
+   const repair=visibleRepairProjects(item,projects,S.repairDefinitions,true).find(p=>p.id===id&&['healthy','completed'].includes(p.status));
+   if(!repair||repair.template&&!repair.canInflict)return;
+   const card=item.state==='unclaimed'?item.card_token:null;
+   b.disabled=true;
+   perform(async()=>{
+     try{
+       await rpc('damage_repair',{p_team:S.member.team_id,p_component:componentId,p_repair:id,p_existing:!repair.template,p_card:card});
+       await refresh();
+       if(card&&dialog.open&&S.preview?.component?.id===componentId){
+         S.preview=await rpc('preview_card',{p_team:S.member.team_id,p_card:card});
+         renderDetail();
+       }else if(dialog.open&&!S.preview&&S.selected===componentId)renderDetail();
+       toast('Damage recorded: '+repair.name+'.');
+     }catch(err){await refresh().catch(()=>{});throw err}
+     finally{if(b.isConnected)b.disabled=false}
+   });return;
+ }
  if(action==='move')perform(async()=>{await rpc('move_component',{p_team:S.member.team_id,p_component:id,p_destination:destination});closeTransferredItem();await refresh();toast('Moved to '+(destination==='installed'?'Scraphulk':labelize(destination))+'.')});
 });
 document.addEventListener('submit',e=>{
@@ -908,3 +938,4 @@ async function start(){
  }catch(e){showJoin(niceError(e));setStatus('Connection issue');if(!S.api){const form=document.querySelector('#join-form');form.querySelector('button').disabled=true}}
 }
 start();
+

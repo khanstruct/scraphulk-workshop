@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import path from 'node:path';
+const dir=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+const dialog={open:false,showModal(){this.open=true},close(){this.open=false},addEventListener(){}};
+const detail={innerHTML:''},stub={addEventListener(){}};
+globalThis.document={querySelector:s=>s==='#detail'?dialog:s==='#detail-content'?detail:stub,addEventListener(){}};
+globalThis.window={addEventListener(){}};
+globalThis.location={hash:'',search:'',href:'https://example.test/'};
+const source=fs.readFileSync(path.join(dir,'app.js'),'utf8')
+  .replace(/from '\.\/model\.js\?[^']+'/, "from '"+pathToFileURL(path.join(dir,'model.js')).href+"'")
+  .replace(/\bstart\(\);\s*$/,'export {S,renderDetail};');
+const {S,renderDetail}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+const d={id:'def',name:'Scrap Cannon',category:'ranged',subcategory:'launcher',kind:'device',weight:3,hp:6,base_energy_cost:6,stats:{attack_bonus:5},modifier_slots:0};
+const item={id:'part',definition_id:d.id,definition:d,state:'workshop',is_functional:true};
+const u={id:'repair',component_definition_id:d.id,name:'Realign Barrel',action_type:'repair',effects:[{op:'add',path:'stats.attack_bonus',value:2}],required_progress:2,dc:15,scrap_cost:1};
+const completed={...u,id:'project',upgrade_definition_id:u.id,component_id:item.id,status:'completed',progress:2,damage_effects:[{op:'add',path:'stats.attack_bonus',value:-2}]};
+const open={...completed,status:'available',progress:0};
+Object.assign(S,{team:{scrap:10,oil:10,conduit_crystals:10},member:{role:'crew'},items:[item],selected:item.id,projects:[completed],repairDefinitions:[],salvageQuotes:{}});
+renderDetail();
+assert.ok(!detail.innerHTML.includes('Realign Barrel'),'completed repair must disappear from player view');
+assert.ok(!detail.innerHTML.includes('damage-repair'),'player may not damage components');
+S.member={role:'dm'};S.repairDefinitions=[u];renderDetail();
+assert.ok(detail.innerHTML.includes('Realign Barrel'));
+assert.ok(detail.innerHTML.includes('data-action="damage-repair"'));
+assert.ok(detail.innerHTML.includes('data-existing="true"'));
+S.projects=[];renderDetail();
+assert.ok(detail.innerHTML.includes('data-existing="false"'),'healthy template must have Damage button');
+S.member={role:'crew'};S.repairDefinitions=[];S.projects=[open];renderDetail();
+assert.ok(detail.innerHTML.includes('Realign Barrel'));
+assert.ok(detail.innerHTML.includes('Damaged'));
+assert.ok(detail.innerHTML.includes('data-action="record-result"'));
+assert.ok(!detail.innerHTML.includes('data-action="damage-repair"'));
+S.projects=[completed];renderDetail();
+assert.ok(!detail.innerHTML.includes('Realign Barrel'),'repaired fault should be hidden again');
+console.log('Player and DM component-card rendering passed.');
