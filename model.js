@@ -144,6 +144,7 @@ export function statChanges(meta,paths){
 // Definition-level repair options are revealed only to the DM. Existing instance
 // repairs (including salvage-specific faults) are reused instead of duplicated.
 export function visibleRepairProjects(item,projects,definitions,dm){
+  if(item.definition?.kind==='modifier')return [];
   const repairs=projects.filter(p=>p.action_type==='repair'&&['available','in_progress','completed'].includes(p.status));
   if(!dm)return repairs.filter(p=>p.status!=='completed');
   const d=item.definition??{};
@@ -185,7 +186,7 @@ export function componentVulnerability(component){
  (component.special_features??[]).reduce((total,feature)=>total+traitVulnerability(feature),0);
 }
 export function hitLocationTable(components){
- const weighted=components.map(c=>({id:c.id,vulnerability:componentVulnerability(c),weight:Math.max(1,1+componentVulnerability(c))}));
+ const weighted=components.filter(c=>c.kind!=='modifier').map(c=>({id:c.id,vulnerability:componentVulnerability(c),weight:Math.max(1,1+componentVulnerability(c))}));
  const total=weighted.reduce((sum,c)=>sum+c.weight,0);
  if(!total)return null;
  const dice=[4,6,8,10,12,20];
@@ -262,6 +263,7 @@ export function valuePolarity(path,value){
 }
 export function changePolarity(effect){
   if(effect.op==='add')return valuePolarity(effect.path,Number(effect.value));
+  if(effect.path==='is_functional'&&effect.op==='set')return effect.value?'positive':'negative';
   if(effect.path==='special_features'){
     if(effect.op==='append')return traitInfo(effect.value).polarity;
     if(effect.op==='remove_key'){

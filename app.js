@@ -1,4 +1,4 @@
-import {categoryInfo,labelize,subcategoryLabel,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,operationalMountedComponents,flatTireProfile,flatTireRepairProjects,componentTraits,overviewTraits,missingWorkMaterials,resourceList,hitLocationTable,hitRange,visibleRepairProjects} from './model.js?v=flat-repairs-20261231';
+import {categoryInfo,labelize,subcategoryLabel,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,operationalMountedComponents,flatTireProfile,flatTireRepairProjects,componentTraits,overviewTraits,missingWorkMaterials,resourceList,hitLocationTable,hitRange,visibleRepairProjects} from './model.js?v=catalogue-damage-20261231';
 
 const SUPABASE_URL='https://ldvphdtvuwemmnolnsjy.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY='sb_publishable_KX1j-PNq_AylKzphq_YCUQ_uzAHvJMR';
@@ -236,7 +236,7 @@ const stationOperatorName=id=>S.stationCrew.find(m=>m.user_id===id)?.display_nam
 const stationCouplers=station=>S.items.filter(c=>c.state==='attached'&&c.parent_component_id===station.id&&c.definition?.slug==='station-coupler'&&c.is_functional).length;
 function stationTargets(){
  const actions=overviewActions(S.items,S.projects).filter(a=>perItem(a.id)?.definition?.category!=='movement'),o=computeOverview(S.items,S.projects);
- if(S.items.some(x=>x.state==='installed'&&x.definition?.category==='movement'&&x.definition?.kind==='device'&&x.is_functional)){
+ if(operationalMountedComponents(mountedComponents(S.items,S.projects)).some(x=>x.category==='movement'&&x.kind==='device')){
    actions.unshift({id:'movement',name:'Movement',cost:o.movementEnergy,custom:'Move up to '+o.speed+' ft. Torque '+o.torque+'; Total Weight '+o.weight+'.'});
  }
  return actions;
@@ -244,12 +244,12 @@ function stationTargets(){
 function stationActionRow(a){
  const cost=a.cost==null?'—':a.cost;
  const parts=a.id==='movement'?S.items.filter(x=>x.state==='installed'&&x.definition?.category==='movement'):[perItem(a.id)].filter(Boolean);
- const details=[...new Map(parts.flatMap(p=>componentTraits(effectiveItem(p))).map(t=>[t.key,t])).values()];
+ const details=[...new Map(parts.map(effectiveItem).filter(p=>p.is_functional!==false).flatMap(componentTraits).map(t=>[t.key,t])).values()];
  return `<article class="hulk-trait station-action"><p><strong class="value-negative" title="Adjusted energy cost">⚡︎ ${esc(cost)}</strong> <strong><em>${esc(a.name)}.</em></strong> ${a.custom?esc(a.custom):`<em>${esc(a.type)}:</em> ${esc(a.details)}${a.damage?' <em>Hit:</em> '+esc(a.damage):''}`}</p>${details.map(t=>`<p class="small"><strong>${esc(t.name)}.</strong> ${esc(t.description)}</p>`).join('')}${a.id==='movement'?'':btn('View component','open',a.id,'secondary small')}</article>`;
 }
 function renderStationControls(item,c){
  const installing=item.state==='workshop',capacity=Math.max(1,Math.floor(n(c.stats.operator_capacity)||1));
- if(!item.is_functional)return '';
+ if(c.is_functional===false)return '';
  const taken=new Set(installedStations().filter(s=>s.id!==item.id).flatMap(s=>s.operator_ids??[])),available=S.stationCrew.filter(m=>!taken.has(m.user_id));
  const selected=item.operator_ids?.length?item.operator_ids:[available.find(m=>m.user_id===S.userId)?.user_id??available[0]?.user_id??''];
  const fields=Array.from({length:capacity},(_,i)=>`<label>Operator${capacity>1?' '+(i+1):''}<select name="operator" ${i===0?'required':''}><option value="">${i===0?'Choose an operator':'Unoccupied'}</option>${available.map(m=>`<option value="${esc(m.user_id)}"${selected[i]===m.user_id?' selected':''}>${esc(m.display_name)}</option>`).join('')}</select></label>`).join('');
@@ -427,6 +427,7 @@ async function saveHulkName(form){
 }
 function damageString(s){if(s.damage_dice_count==null||s.damage_die_sides==null)return '—';const b=n(s.damage_bonus);return s.damage_dice_count+'d'+s.damage_die_sides+(b>0?'+'+b:b<0?String(b):'')}
 function effectText(e){
+ if(e.path==='is_functional'&&e.op==='set')return e.value?'Restore Operation':'Disable Operation';
  const labels={'stats.attack_bonus':'Attack','stats.range_ft':'Range','stats.damage_dice_count':'Damage dice','stats.base_speed_ft':'Base Speed','stats.torque':'Torque','stats.weight_capacity':'Weight Capacity','stats.base_ac':'AC','stats.ac_bonus':'AC','stats.energy_capacity':'Battery Capacity','stats.operator_capacity':'Operator Capacity','stats.occupant_size':'Occupant size','stats.protected_energy':'Protected Energy','base_energy_cost':'Energy Cost','weight':'Weight','hp':'HP','special_features':'Feature'};
  const label=labels[e.path]??labelize(String(e.path??'').replace(/^stats\./,''));
  if(e.op==='remove_key')return 'Remove '+traitInfo({key:e.value}).name;
@@ -545,7 +546,7 @@ function renderDetail(){
  // Fabrication recipes belong only to blueprint previews and active builds, never salvage cards.
  const repairProjects=[...(!blueprint&&['workshop','storage','unclaimed'].includes(item.state)?flatTireRepairProjects(c):[]),...visibleRepairProjects(temp,projects,S.repairDefinitions,isDM())];
  const workProjects=[...repairProjects,...projects.filter(p=>p.action_type!=='repair'&&(p.action_type!=='fabricate'||blueprint||(!previews&&item.state==='building')))];
- const damageItem=isDM()&&!blueprint&&['storage','workshop','installed','attached','unclaimed'].includes(item.state)?item:null;
+ const damageItem=isDM()&&!blueprint&&c.kind!=='modifier'&&['storage','workshop','installed','unclaimed'].includes(item.state)?item:null;
  const workHeading=item.state==='building'?'Construction':repairProjects.length&&workProjects.some(p=>p.action_type==='upgrade')?'Repairs & upgrades':repairProjects.length?'Repairs':'Upgrades';
  const isModifier=c.kind==='modifier', stats=[salvageStat('Weight',c.weight,meta,['weight'],valuePolarity('weight',c.weight)),salvageStat('HP',`+${c.hp}`,meta,['hp'],valuePolarity('hp',c.hp))];
  if(c.base_energy_cost!=null){
@@ -572,7 +573,7 @@ function renderDetail(){
  else if(item.state==='installed')actions=btn('Send to Workshop','move',item.id,'secondary','data-destination="workshop"')+btn('Send to Storage','move',item.id,'secondary','data-destination="storage"');
  else if(item.state==='attached')actions=btn('Remove from Component','remove-modifier',item.id,'','data-destination="workshop"')+btn('Remove to Storage','remove-modifier',item.id,'secondary','data-destination="storage"');
  else if(item.state==='workshop'){
-  if(!isModifier&&c.subcategory!=='operator_station')actions=btn('Install on Scraphulk','move',item.id,'','data-destination="installed"'+(!item.is_functional?' disabled':''));
+  if(!isModifier&&c.subcategory!=='operator_station')actions=btn('Install on Scraphulk','move',item.id,'','data-destination="installed"'+(c.is_functional===false?' disabled':''));
   actions+=btn('Return to Storage','move',item.id,'secondary','data-destination="storage"');
  }
  dc.innerHTML=`<div class="salvage-card category-${esc(c.category)}"><div class="salvage-close-wrap"><button class="close salvage-close" data-action="close" aria-label="Close">×</button></div>
@@ -869,7 +870,7 @@ document.addEventListener('click',e=>{
    if(!isDM()||S.busy||b.disabled||S.preview?.blueprint)return;
    const componentId=b.dataset.component;
    const preview=S.preview?.component, item=preview?.id===componentId?{...preview,definition:S.preview.definition}:perItem(componentId);
-   if(!item||!['unclaimed','storage','workshop','installed','attached'].includes(item.state))return;
+   if(!item||item.definition?.kind==='modifier'||!['unclaimed','storage','workshop','installed'].includes(item.state))return;
    const projects=preview?.id===componentId?S.preview.projects??[]:ownProjects(componentId);
    const repair=visibleRepairProjects(item,projects,S.repairDefinitions,true).find(p=>p.id===id&&['healthy','completed'].includes(p.status));
    if(!repair||repair.template&&!repair.canInflict)return;
