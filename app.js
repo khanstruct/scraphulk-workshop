@@ -139,9 +139,13 @@ function attachedDamage(item){
 }
 function itemCard(item,hit=null){
  const c=effectiveItem(item),cat=categoryInfo[c.category]??['Component','◇'],image=c.image_url?getImage(c.image_url):null;
- const sub=subcategoryLabel(c),mod=c.kind==='modifier'?' · Modifier':'',count=S.items.filter(x=>x.parent_component_id===item.id).length,meta=cardPresentation(item,S.projects,S.items,c);
+ const sub=subcategoryLabel(c),host=item.state==='attached'?perItem(item.parent_component_id):null,mod=c.kind==='modifier'?' · Modifier':'',count=S.items.filter(x=>x.parent_component_id===item.id).length,meta=cardPresentation(item,S.projects,S.items,c);
  const damages=[...meta.damageNames,...attachedDamage(item)];
- return `<button type="button" class="component-card category-${esc(c.category)}" data-action="open" data-id="${esc(item.id)}"><span class="thumb">${image?`<img src="${esc(image)}" alt="">`:esc(cat[1])}</span><span><span class="name">${hit?`<span class="hit-number" title="Hit location ${esc(hitRange(hit.first,hit.last))}${hit.vulnerability>0?' · +'+esc(hit.vulnerability)+' Vulnerability':''}">${esc(hitRange(hit.first,hit.last))}</span> `:''}${esc((meta.upgraded?'Upgraded ':'')+c.name)}</span><br><span class="kind">${esc(sub+mod)}${count?' · '+count+' attached':''}${item.state==='installed'&&c.subcategory==='operator_station'&&(item.operator_ids??[]).length?' · '+esc(item.operator_ids.map(stationOperatorName).join(', ')):''}</span><br><span class="meta">${esc(statSummary(c))} · ${conditionText(meta)}</span>${damages.length?`<span class="component-damage value-negative">${esc(damages.join(' · '))}</span>`:''}</span><span class="arrow" aria-hidden="true">›</span></button>`
+ return `<button type="button" class="component-card category-${esc(c.category)}" data-action="open" data-id="${esc(item.id)}"><span class="thumb">${image?`<img src="${esc(image)}" alt="">`:esc(cat[1])}</span><span><span class="name">${hit?`<span class="hit-number" title="Hit location ${esc(hitRange(hit.first,hit.last))}${hit.vulnerability>0?' · +'+esc(hit.vulnerability)+' Vulnerability':''}">${esc(hitRange(hit.first,hit.last))}</span> `:''}${esc((meta.upgraded?'Upgraded ':'')+c.name)}</span><br><span class="kind">${esc(sub+mod+(host?' · '+cName(host):''))}${count?' · '+count+' attached':''}${item.state==='installed'&&c.subcategory==='operator_station'&&(item.operator_ids??[]).length?' · '+esc(item.operator_ids.map(stationOperatorName).join(', ')):''}</span><br><span class="meta">${esc(statSummary(c))} · ${conditionText(meta)}</span>${damages.length?`<span class="component-damage value-negative">${esc(damages.join(' · '))}</span>`:''}</span><span class="arrow" aria-hidden="true">›</span></button>`
+}
+function attachedModifierCards(hostIds){
+ const ids=new Set(hostIds),items=sortItems(S.items.filter(x=>x.state==='attached'&&ids.has(x.parent_component_id)));
+ return items.length?`<section class="hulk-traits"><h2>Attached modifiers</h2>${listCards(items,'')}</section>`:'';
 }
 function listCards(items,empty){return items.length?`<div class="component-grid">${items.map(item=>itemCard(item)).join('')}</div>`:`<div class="empty">${esc(empty)}</div>`}
 const sortItems=items=>[...items].sort((a,b)=>String(a.definition?.category??'').localeCompare(String(b.definition?.category??''))||cName(a).localeCompare(cName(b)));
@@ -265,7 +269,8 @@ function renderStation(){
  const header='<div class="toolbar"><h1>Operator Station</h1>'+btn('Open salvage card','scan','','secondary')+'</div>';
  if(!seat)return header+'<div class="panel empty"><h2>No station assigned</h2><p>Install an operator station from the Workshop and select your character, or ask your crew to assign you to an installed station.</p>'+btn('Refresh station','refresh-station-crew','','secondary')+'</div>';
  const c=effectiveItem(seat),functional=c.is_functional!==false,links=seat.station_links??[],actions=stationTargets().filter(a=>links.includes(a.id)),traits=functional?componentTraits(c):[],other=(seat.operator_ids??[]).filter(id=>id!==S.userId);
- return header+`<article class="hulk-statblock station-statblock"><header class="hulk-statblock-header"><div><h2>${esc(S.member.display_name)}</h2><p>${esc(c.name)}</p>${other.length?'<p class="muted">Shared with '+esc(other.map(stationOperatorName).join(', '))+'</p>':''}</div>${btn('Manage Station','open',seat.id,'secondary small')}</header><dl class="hulk-core">${hulkCore('Operators',functional?(seat.operator_ids??[]).length+' / '+(c.stats.operator_capacity??1):'0 / 0')}${hulkCore('HP','+'+(functional?c.hp:0),'positive')}${hulkCore('Weight',c.weight,'negative')}</dl>${!functional?'<div class="notice error">Station is inoperable.</div>':''}${traits.length?`<section class="hulk-traits"><h2>Station traits</h2>${traits.map(t=>traitCard(t)).join('')}</section>`:''}<section class="hulk-traits hulk-actions"><h2>Actions</h2>${functional&&actions.length?actions.map(stationActionRow).join(''):'<p class="muted">No available connected actions. Open Manage Station to link installed components.</p>'}</section></article>`;
+ const modifierHosts=[seat.id,...S.items.filter(x=>x.state==='installed'&&(links.includes(x.id)||(links.includes('movement')&&x.definition?.category==='movement'))).map(x=>x.id)];
+ return header+`<article class="hulk-statblock station-statblock"><header class="hulk-statblock-header"><div><h2>${esc(S.member.display_name)}</h2><p>${esc(c.name)}</p>${other.length?'<p class="muted">Shared with '+esc(other.map(stationOperatorName).join(', '))+'</p>':''}</div>${btn('Manage Station','open',seat.id,'secondary small')}</header><dl class="hulk-core">${hulkCore('Operators',functional?(seat.operator_ids??[]).length+' / '+(c.stats.operator_capacity??1):'0 / 0')}${hulkCore('HP','+'+(functional?c.hp:0),'positive')}${hulkCore('Weight',c.weight,'negative')}</dl>${!functional?'<div class="notice error">Station is inoperable.</div>':''}${traits.length?`<section class="hulk-traits"><h2>Station traits</h2>${traits.map(t=>traitCard(t)).join('')}</section>`:''}<section class="hulk-traits hulk-actions"><h2>Actions</h2>${functional&&actions.length?actions.map(stationActionRow).join(''):'<p class="muted">No available connected actions. Open Manage Station to link installed components.</p>'}</section>${attachedModifierCards(modifierHosts)}</article>`;
 }
 
 function renderHitLocations(installed){
@@ -322,6 +327,7 @@ function renderOverview(){
  ${overviewDamage()}
  ${hasMounted('engine')?`${statBlockTraits()}${statBlockActions()}`:''}
  </article>
+ ${attachedModifierCards(installed.map(x=>x.id))}
  ${renderHitLocations(installed)}`;
 }
 function renderInventory(){
@@ -503,7 +509,8 @@ function modifierCompatibilityText(c){
 }
 function modifierEffectsText(c){return c.slug==='station-coupler'?'1 shared control link':c.slug==='ejector-seat'?'Half-movement exit · 20 ft. landing':(c.modifier_effects??[]).map(effectText).join(' · ')}
 function slotOccupant(hostId,slot){return S.items.find(x=>x.state==='attached'&&x.parent_component_id===hostId&&Number(x.modifier_slot)===slot)}
-function canChooseModifier(host){return !!host&&['storage','workshop','installed'].includes(host.state)&&modifierSlotCount(effectiveItem(host))>0}
+function canEditModifiers(host){return S.tab==='workshop'&&host?.state==='workshop'}
+function canChooseModifier(host){return canEditModifiers(host)&&modifierSlotCount(effectiveItem(host))>0}
 function availableModifiers(host){
  if(!canChooseModifier(host))return [];
  const parent=effectiveItem(host),assigned=new Set(S.items.filter(x=>x.state==='attached'&&x.parent_component_id===host.id).map(x=>x.definition_id));
@@ -519,7 +526,7 @@ function renderModifierSlots(item,c,previews){
      return `<button type="button" class="modifier-slot filled" data-action="open" data-id="${esc(attached.id)}" aria-label="Modifier ${slot}: ${esc(m.name)}"><span class="modifier-slot-label">Modifier ${count>1?slot:''}</span><span class="modifier-slot-art">${img?`<img src="${esc(img)}" alt="">`:'<span aria-hidden="true">⚙</span>'}</span><strong>${esc(m.name)}</strong>${modifierEffectsText(m)?`<small>${esc(modifierEffectsText(m))}</small>`:''}</button>`;
    }
    return `<button type="button" class="modifier-slot empty-slot" data-action="choose-modifier" data-id="${esc(item.id)}" data-slot="${slot}" aria-label="Choose modifier for slot ${slot}"${interactive?'':' disabled'}><span class="modifier-slot-label">Modifier ${count>1?slot:''}</span><span class="modifier-slot-art empty-art" aria-hidden="true">+</span><strong>Empty</strong>${interactive?'<small>Choose modifier</small>':''}</button>`;
- }).join('')}</div></section>`;
+ }).join('')}</div>${!previews&&!interactive?'<p class="muted small">Modifiers can only be changed in the Workshop.</p>':''}</section>`;
 }
 function renderModifierPicker(){
  const picker=S.modifierPicker,host=perItem(picker?.hostId);
@@ -571,7 +578,7 @@ function renderDetail(){
   `<span class="badge complete">Already claimed · ${esc(labelize(item.state))}</span>`;
  else if(item.state==='storage')actions=btn('Send to Workshop','move',item.id,'','data-destination="workshop"');
  else if(item.state==='installed')actions=btn('Send to Workshop','move',item.id,'secondary','data-destination="workshop"')+btn('Send to Storage','move',item.id,'secondary','data-destination="storage"');
- else if(item.state==='attached')actions=btn('Remove from Component','remove-modifier',item.id,'','data-destination="workshop"')+btn('Remove to Storage','remove-modifier',item.id,'secondary','data-destination="storage"');
+ else if(item.state==='attached'&&canEditModifiers(host))actions=btn('Remove from Component','remove-modifier',item.id,'','data-destination="workshop"')+btn('Remove to Storage','remove-modifier',item.id,'secondary','data-destination="storage"');
  else if(item.state==='workshop'){
   if(!isModifier&&c.subcategory!=='operator_station')actions=btn('Install on Scraphulk','move',item.id,'','data-destination="installed"'+(c.is_functional===false?' disabled':''));
   actions+=btn('Return to Storage','move',item.id,'secondary','data-destination="storage"');
@@ -584,6 +591,7 @@ function renderDetail(){
  ${!blueprint&&!meta.building&&meta.inoperable?`<div class="notice error" role="status"><strong>Inoperable.</strong> ${!previews&&effectiveState(item)==='installed'?'Contributes only weight while mounted.':'Complete the required repairs before mounting or attaching this component.'}</div>`:meta.repairs.length?'<div class="notice error" role="status">Limited performance until the required repairs are complete.</div>':''}
  ${!previews&&effectiveState(item)==='installed'&&c.category==='movement'&&c.base_energy_cost!=null?'<p class="muted small">Movement uses the combined energy cost shown on the Overview.</p>':''}
  ${renderTraits(c,meta)}
+ ${host&&!canEditModifiers(host)?'<p class="muted small">Modifiers can only be changed in the Workshop.</p>':''}
  ${isModifier?`<div class="modifier-compatibility"><strong>Compatible with:</strong> ${esc(modifierCompatibilityText(c))}${['storage','workshop'].includes(item.state)&&!previews?'<p class="muted small">Attach using an empty Modifier slot on a compatible component.</p>':''}</div>`:''}
  ${previews&&item.state==='unclaimed'?salvageBundleView(item):''}
  ${flatTireTracker(c,item,previews)}
@@ -770,7 +778,7 @@ document.addEventListener('click',e=>{
  }
  if(action==='remove-modifier'){
    const modifier=perItem(id),hostId=modifier?.parent_component_id;
-   if(S.busy||b.disabled||modifier?.state!=='attached'||!hostId||!['storage','workshop'].includes(destination))return;
+   if(S.busy||b.disabled||modifier?.state!=='attached'||!canEditModifiers(perItem(hostId))||!['storage','workshop'].includes(destination))return;
    b.disabled=true;perform(async()=>{try{
      await rpc('move_component',{p_team:S.member.team_id,p_component:id,p_destination:destination});
      await refresh(false);
