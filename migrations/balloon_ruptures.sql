@@ -37,7 +37,7 @@ begin
    end if;
  elsif v_p.id is not null and v_p.status in ('available','in_progress') then
    -- An engineer may correct a checked condition while mounted.
-   update public.construction_projects set status='completed',progress=required_progress,completed_at=now() where id=v_p.id;
+   update public.construction_projects set status='completed',progress=required_progress,resources_paid=true,completed_at=now() where id=v_p.id;
  end if;
  return p_ruptured;
 end $$;
