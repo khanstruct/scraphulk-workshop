@@ -1,4 +1,4 @@
-import {categoryInfo,labelize,subcategoryLabel,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,flatTireProfile,componentTraits,overviewTraits,missingWorkMaterials,resourceList,hitLocationTable,hitRange,visibleRepairProjects} from './model.js?v=repair-damage-20261231';
+import {categoryInfo,labelize,subcategoryLabel,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,operationalMountedComponents,flatTireProfile,flatTireRepairProjects,componentTraits,overviewTraits,missingWorkMaterials,resourceList,hitLocationTable,hitRange,visibleRepairProjects} from './model.js?v=flat-repairs-20261231';
 
 const SUPABASE_URL='https://ldvphdtvuwemmnolnsjy.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY='sb_publishable_KX1j-PNq_AylKzphq_YCUQ_uzAHvJMR';
@@ -117,6 +117,7 @@ let resourceQueue=Promise.resolve();
 function effectiveState(c){return c.state==='attached'?perItem(c.parent_component_id)?.state??'attached':c.state}
 function statSummary(c){
  const s=c.stats;
+ if(c.is_functional===false&&['installed','attached'].includes(c.state))return c.weight+' Wt · Inoperable';
  if(c.kind==='modifier')return 'Transferable modifier';
  if(c.category==='movement')return `Torque ${Math.max(0,n(s.torque)-(flatTireProfile(c)?.loss??0))} · ${n(s.base_speed_ft)} ft. base`;
  if(c.category==='structure'&&c.subcategory==='chassis')return `Capacity ${s.weight_capacity??'—'} · AC ${s.base_ac??'—'}`;
@@ -129,10 +130,18 @@ function statSummary(c){
  if(c.kind==='modifier')return 'Transferable modifier';
  return `${c.weight} Wt · ${c.hp} HP`;
 }
+function conditionText(meta){
+ if(meta.location==='Blueprint'||meta.building||meta.condition==='Destroyed')return `<span class="condition ${meta.building?'building':meta.damaged||meta.condition==='Destroyed'?'damaged':'ready'}">${esc(meta.condition)}</span>`;
+ return (meta.damaged?'<span class="condition damaged">Damaged</span>':'')+(meta.damaged&&meta.ready?' · ':'')+(meta.ready?'<span class="condition ready">Ready</span>':'');
+}
+function attachedDamage(item){
+ return S.items.filter(x=>x.state==='attached'&&x.parent_component_id===item.id).flatMap(x=>cardPresentation(x,S.projects,S.items).damageNames.map(name=>cName(x)+': '+name));
+}
 function itemCard(item,hit=null){
  const c=effectiveItem(item),cat=categoryInfo[c.category]??['Component','◇'],image=c.image_url?getImage(c.image_url):null;
- const sub=subcategoryLabel(c),mod=c.kind==='modifier'?' · Modifier':'',count=S.items.filter(x=>x.parent_component_id===item.id).length,meta=cardPresentation(item,S.projects,S.items);
- return `<button type="button" class="component-card category-${esc(c.category)}" data-action="open" data-id="${esc(item.id)}"><span class="thumb">${image?`<img src="${esc(image)}" alt="">`:esc(cat[1])}</span><span><span class="name">${hit?`<span class="hit-number" title="Hit location ${esc(hitRange(hit.first,hit.last))}${hit.vulnerability>0?' · +'+esc(hit.vulnerability)+' Vulnerability':''}">${esc(hitRange(hit.first,hit.last))}</span> `:''}${esc((meta.upgraded?'Upgraded ':'')+c.name)}</span><br><span class="kind">${esc(sub+mod)}${count?' · '+count+' attached':''}${item.state==='installed'&&c.subcategory==='operator_station'&&(item.operator_ids??[]).length?' · '+esc(item.operator_ids.map(stationOperatorName).join(', ')):''}</span><br><span class="meta">${esc(statSummary(c))} · <span class="condition ${meta.building?'building':meta.damaged?'damaged':'ready'}">${meta.condition}</span></span></span><span class="arrow" aria-hidden="true">›</span></button>`
+ const sub=subcategoryLabel(c),mod=c.kind==='modifier'?' · Modifier':'',count=S.items.filter(x=>x.parent_component_id===item.id).length,meta=cardPresentation(item,S.projects,S.items,c);
+ const damages=[...meta.damageNames,...attachedDamage(item)];
+ return `<button type="button" class="component-card category-${esc(c.category)}" data-action="open" data-id="${esc(item.id)}"><span class="thumb">${image?`<img src="${esc(image)}" alt="">`:esc(cat[1])}</span><span><span class="name">${hit?`<span class="hit-number" title="Hit location ${esc(hitRange(hit.first,hit.last))}${hit.vulnerability>0?' · +'+esc(hit.vulnerability)+' Vulnerability':''}">${esc(hitRange(hit.first,hit.last))}</span> `:''}${esc((meta.upgraded?'Upgraded ':'')+c.name)}</span><br><span class="kind">${esc(sub+mod)}${count?' · '+count+' attached':''}${item.state==='installed'&&c.subcategory==='operator_station'&&(item.operator_ids??[]).length?' · '+esc(item.operator_ids.map(stationOperatorName).join(', ')):''}</span><br><span class="meta">${esc(statSummary(c))} · ${conditionText(meta)}</span>${damages.length?`<span class="component-damage value-negative">${esc(damages.join(' · '))}</span>`:''}</span><span class="arrow" aria-hidden="true">›</span></button>`
 }
 function listCards(items,empty){return items.length?`<div class="component-grid">${items.map(item=>itemCard(item)).join('')}</div>`:`<div class="empty">${esc(empty)}</div>`}
 const sortItems=items=>[...items].sort((a,b)=>String(a.definition?.category??'').localeCompare(String(b.definition?.category??''))||cName(a).localeCompare(cName(b)));
@@ -149,7 +158,7 @@ function statBlockTraits(){
  const traits=overviewTraits(S.items,S.projects);
  const mounted=mountedComponents(S.items,S.projects);
  // Include the effects of attached modifiers, and identify the host they affect.
- for(const c of mounted.filter(x=>x.kind==='modifier')){
+ for(const c of operationalMountedComponents(mounted).filter(x=>x.kind==='modifier')){
     const host=mounted.find(x=>x.id===c.parent_component_id);
     const effects=(c.modifier_effects??[]).filter(e=>!(e.op==='append'&&e.path==='special_features'));
     if(!host||!effects.length)continue;
@@ -178,7 +187,7 @@ function actionDamage(stats){
  return count+'d'+sides+(bonus>0?' + '+bonus:bonus<0?' − '+Math.abs(bonus):'');
 }
 function overviewActions(items,projects){
- const mounted=mountedComponents(items,projects).filter(c=>c.kind!=='modifier');
+ const mounted=operationalMountedComponents(mountedComponents(items,projects)).filter(c=>c.kind!=='modifier');
  const efficiency=n(mounted.find(c=>c.category==='power'&&c.subcategory==='engine')?.stats.efficiency);
  const weapons=mounted.filter(c=>c.is_functional!==false&&(['melee','ranged'].includes(c.category)||typeof c.stats.action_description==='string'&&c.stats.action_description.trim()));
  const actions=weapons.map(c=>{
@@ -255,8 +264,8 @@ function renderStation(){
  const seat=installedStations().find(s=>(s.operator_ids??[]).includes(S.userId));
  const header='<div class="toolbar"><h1>Operator Station</h1>'+btn('Open salvage card','scan','','secondary')+'</div>';
  if(!seat)return header+'<div class="panel empty"><h2>No station assigned</h2><p>Install an operator station from the Workshop and select your character, or ask your crew to assign you to an installed station.</p>'+btn('Refresh station','refresh-station-crew','','secondary')+'</div>';
- const c=effectiveItem(seat),links=seat.station_links??[],actions=stationTargets().filter(a=>links.includes(a.id)),traits=componentTraits(c),other=(seat.operator_ids??[]).filter(id=>id!==S.userId);
- return header+`<article class="hulk-statblock station-statblock"><header class="hulk-statblock-header"><div><h2>${esc(S.member.display_name)}</h2><p>${esc(c.name)}</p>${other.length?'<p class="muted">Shared with '+esc(other.map(stationOperatorName).join(', '))+'</p>':''}</div>${btn('Manage Station','open',seat.id,'secondary small')}</header><dl class="hulk-core">${hulkCore('Operators',(seat.operator_ids??[]).length+' / '+(c.stats.operator_capacity??1))}${hulkCore('HP','+'+c.hp,'positive')}${hulkCore('Weight',c.weight,'negative')}</dl>${!seat.is_functional?'<div class="notice error">Station is inoperable.</div>':''}${traits.length?`<section class="hulk-traits"><h2>Station traits</h2>${traits.map(t=>traitCard(t)).join('')}</section>`:''}<section class="hulk-traits hulk-actions"><h2>Actions</h2>${seat.is_functional&&actions.length?actions.map(stationActionRow).join(''):'<p class="muted">No available connected actions. Open Manage Station to link installed components.</p>'}</section></article>`;
+ const c=effectiveItem(seat),functional=c.is_functional!==false,links=seat.station_links??[],actions=stationTargets().filter(a=>links.includes(a.id)),traits=functional?componentTraits(c):[],other=(seat.operator_ids??[]).filter(id=>id!==S.userId);
+ return header+`<article class="hulk-statblock station-statblock"><header class="hulk-statblock-header"><div><h2>${esc(S.member.display_name)}</h2><p>${esc(c.name)}</p>${other.length?'<p class="muted">Shared with '+esc(other.map(stationOperatorName).join(', '))+'</p>':''}</div>${btn('Manage Station','open',seat.id,'secondary small')}</header><dl class="hulk-core">${hulkCore('Operators',functional?(seat.operator_ids??[]).length+' / '+(c.stats.operator_capacity??1):'0 / 0')}${hulkCore('HP','+'+(functional?c.hp:0),'positive')}${hulkCore('Weight',c.weight,'negative')}</dl>${!functional?'<div class="notice error">Station is inoperable.</div>':''}${traits.length?`<section class="hulk-traits"><h2>Station traits</h2>${traits.map(t=>traitCard(t)).join('')}</section>`:''}<section class="hulk-traits hulk-actions"><h2>Actions</h2>${functional&&actions.length?actions.map(stationActionRow).join(''):'<p class="muted">No available connected actions. Open Manage Station to link installed components.</p>'}</section></article>`;
 }
 
 function renderHitLocations(installed){
@@ -275,6 +284,20 @@ function renderHitLocations(installed){
  }
  const byId=new Map(entries.map(e=>[e.id,e]));
  return summary+instructions+`<div class="component-grid">${installed.map(item=>itemCard(item,byId.get(item.id))).join('')}</div>`;
+}
+function overviewDamage(){
+ const mounted=mountedComponents(S.items,S.projects),totals=new Map(),seen=new Map();
+ const tireComponents=mounted.filter(c=>flatTireProfile(c));
+ for(const c of mounted)totals.set(c.name,(totals.get(c.name)??0)+1);
+ const rows=mounted.map(c=>{
+   const index=(seen.get(c.name)??0)+1;seen.set(c.name,index);
+   const item=perItem(c.id),meta=cardPresentation(item,S.projects,S.items,c);
+   if(!meta.damageNames.length)return '';
+   const host=c.state==='attached'?mounted.find(x=>x.id===c.parent_component_id):null;
+   const title=c.name+(flatTireProfile(c)?' · Pair '+(tireComponents.findIndex(x=>x.id===c.id)+1):(totals.get(c.name)>1?' #'+index:''))+(host?' ('+host.name+')':'');
+   return `<p><strong>${esc(title)}:</strong> ${esc(meta.damageNames.join(' · '))}${meta.inoperable&&!meta.damageNames.includes('Inoperable')?' <span class="small">(Inoperable)</span>':''}</p>`;
+ }).filter(Boolean);
+ return rows.length?`<section class="hulk-damage value-negative" aria-label="Component damage"><h2>Damage</h2>${rows.join('')}</section>`:'';
 }
 function renderOverview(){
  const o=computeOverview(S.items,S.projects);
@@ -296,6 +319,7 @@ function renderOverview(){
  ${hulkSpec('Operators',o.operators,o.operators?'positive':'neutral')}
  </dl>`:''}
  ${o.warnings.length?`<div class="warnings"><ul>${o.warnings.map(w=>'<li>'+esc(w)+'</li>').join('')}</ul></div>`:''}
+ ${overviewDamage()}
  ${hasMounted('engine')?`${statBlockTraits()}${statBlockActions()}`:''}
  </article>
  ${renderHitLocations(installed)}`;
@@ -438,7 +462,7 @@ function renderTraits(c,meta){
 }
 function flatTireTracker(c,item,previews){
  const tire=flatTireProfile(c);
- if(!tire||previews||!['installed','workshop'].includes(item.state))return '';
+ if(!tire||previews||item.state!=='installed')return '';
  return `<section class="tire-tracker"><h3>Flat tires</h3>${canEngineer()?'<p class="muted">Check a tire when it goes flat.</p>':''}${tireCheckboxes(c)}</section>`;
 }
 function projectCard(p,canWork,damageItem=null){
@@ -451,7 +475,8 @@ function projectCard(p,canWork,damageItem=null){
  const halfAffordable=active&&missingWorkMaterials(p,S.team,'failure').length===0;
  const controls=active?`<div class="work-results" role="group" aria-label="Construction check result">${outcomes.map(([key,label,hint,style])=>{
    const unavailable=missingWorkMaterials(p,S.team,key).length>0;
-   return `<button type="button" class="work-result ${style}" data-action="record-result" data-id="${esc(p.id)}" data-outcome="${key}" aria-label="${label}"${unavailable?' disabled':''}><strong>${label}</strong><small>${hint}</small></button>`;
+   const target=p.flatTireIndex!=null?`data-action="repair-flat-tire" data-id="${esc(p.component_id)}" data-tire-index="${esc(p.flatTireIndex)}"`:`data-action="record-result" data-id="${esc(p.id)}"`;
+   return `<button type="button" class="work-result ${style}" ${target} data-outcome="${key}" aria-label="${label}"${unavailable?' disabled':''}><strong>${label}</strong><small>${hint}</small></button>`;
  }).join('')}</div>${missing.length?`<p class="work-shortage" role="status">Not enough ${esc(resourceList(missing))}${halfAffordable?'<small>Failure is still available at half cost.</small>':''}</p>`:''}`:'';
  const damageButton=repair&&done&&damageItem&&isDM()?btn('Damage','damage-repair',p.id,'danger full','data-component="'+esc(damageItem.id)+'" data-existing="'+String(!p.template)+'"'+(p.template&&!p.canInflict?' disabled title="This repair needs a configured damage effect."':'')):'';
  return `<article class="project ${done?'is-complete':repair?'is-damaged':'is-optional'}"><div class="project-head"><h3>${esc(p.name)}</h3><span class="badge ${done?'complete':repair?'damage':''}">${done?(repair?'Ready':'Complete'):repair?'Damaged':p.action_type==='fabricate'?'Construction':labelize(p.action_type)}</span></div><p class="muted small">${changes||esc(p.description)}</p><div class="costs"><span class="cost-label">Per attempt</span>${material}</div>${repair&&done?'':`<div class="progressbar"><span style="width:${percent}%"></span></div><div class="status-line"><span>${Math.min(n(p.progress),n(p.required_progress))} / ${n(p.required_progress)} Progress</span></div>`}${controls}${damageButton?'<div class="repair-dm-action">'+damageButton+'</div>':''}</article>`
@@ -514,11 +539,11 @@ function renderDetail(){
  const temp=previews?{...item,definition:S.preview.definition}:item;
  const c=effective(temp,previews?[temp]:S.items,previews?projects:S.projects);
  const o=computeOverview(S.items,S.projects),s=c.stats,cat=categoryInfo[c.category]??['Component','◇'];const image=c.image_url?getImage(c.image_url):null;
- const meta=cardPresentation(item,projects,S.items);
+ const meta=cardPresentation(temp,projects,S.items,c);
  if(blueprint){meta.location='Blueprint';meta.condition=S.preview.enabled?'Available':'Locked';meta.damaged=!S.preview.enabled;}
  const title=(meta.upgraded?'Upgraded ':'')+c.name;
  // Fabrication recipes belong only to blueprint previews and active builds, never salvage cards.
- const repairProjects=visibleRepairProjects(temp,projects,S.repairDefinitions,isDM());
+ const repairProjects=[...(!blueprint&&['workshop','storage','unclaimed'].includes(item.state)?flatTireRepairProjects(c):[]),...visibleRepairProjects(temp,projects,S.repairDefinitions,isDM())];
  const workProjects=[...repairProjects,...projects.filter(p=>p.action_type!=='repair'&&(p.action_type!=='fabricate'||blueprint||(!previews&&item.state==='building')))];
  const damageItem=isDM()&&!blueprint&&['storage','workshop','installed','attached','unclaimed'].includes(item.state)?item:null;
  const workHeading=item.state==='building'?'Construction':repairProjects.length&&workProjects.some(p=>p.action_type==='upgrade')?'Repairs & upgrades':repairProjects.length?'Repairs':'Upgrades';
@@ -553,9 +578,9 @@ function renderDetail(){
  dc.innerHTML=`<div class="salvage-card category-${esc(c.category)}"><div class="salvage-close-wrap"><button class="close salvage-close" data-action="close" aria-label="Close">×</button></div>
  <div class="salvage-hero">${image?`<img src="${esc(image)}" alt="${esc(c.name)}">`:`<div class="salvage-art-pending"><span aria-hidden="true">${esc(cat[1])}</span><small>Artwork pending</small></div>`}</div>
  <div class="detail-body salvage-body">
- <header class="salvage-heading">${host?`<div class="modifier-back">${btn('← Back to component','back-to-component',host.id,'secondary small')}<span class="muted small">${esc(cName(host))} · Modifier ${n(item.modifier_slot)}</span></div>`:''}<h2>${esc(title)}</h2><div class="salvage-state">${esc(meta.location)} <span class="status-dash">–</span> <strong class="condition ${meta.building?'building':meta.damaged?'damaged':'ready'}">${meta.condition}</strong></div><div class="detail-label">${esc(cat[0]+' · '+subcategoryLabel(c)+(isModifier?' · Modifier':''))}</div></header>
+ <header class="salvage-heading">${host?`<div class="modifier-back">${btn('← Back to component','back-to-component',host.id,'secondary small')}<span class="muted small">${esc(cName(host))} · Modifier ${n(item.modifier_slot)}</span></div>`:''}<h2>${esc(title)}</h2><div class="salvage-state">${esc(meta.location)} <span class="status-dash">–</span> ${conditionText(meta)}</div><div class="detail-label">${esc(cat[0]+' · '+subcategoryLabel(c)+(isModifier?' · Modifier':''))}</div></header>
  ${item.state==='salvaged'?'<p class="salvage-destroyed">This component has been permanently destroyed and can no longer be used or collected.</p>':`<div class="detail-info salvage-stats">${stats.join('')}</div>
- ${!blueprint&&!meta.building&&!item.is_functional?'<div class="notice error" role="status"><strong>Inoperable.</strong> Complete the required repairs before mounting or attaching this component.</div>':meta.repairs.length?'<div class="notice error" role="status">Limited performance until the required repairs are complete.</div>':''}
+ ${!blueprint&&!meta.building&&meta.inoperable?`<div class="notice error" role="status"><strong>Inoperable.</strong> ${!previews&&effectiveState(item)==='installed'?'Contributes only weight while mounted.':'Complete the required repairs before mounting or attaching this component.'}</div>`:meta.repairs.length?'<div class="notice error" role="status">Limited performance until the required repairs are complete.</div>':''}
  ${!previews&&effectiveState(item)==='installed'&&c.category==='movement'&&c.base_energy_cost!=null?'<p class="muted small">Movement uses the combined energy cost shown on the Overview.</p>':''}
  ${renderTraits(c,meta)}
  ${isModifier?`<div class="modifier-compatibility"><strong>Compatible with:</strong> ${esc(modifierCompatibilityText(c))}${['storage','workshop'].includes(item.state)&&!previews?'<p class="muted small">Attach using an empty Modifier slot on a compatible component.</p>':''}</div>`:''}
@@ -821,18 +846,19 @@ document.addEventListener('click',e=>{
      finally{buttons.forEach(x=>{if(x.isConnected)x.disabled=false})}
    });return;
  }
- if(action==='record-result'){
+ if(action==='record-result'||action==='repair-flat-tire'){
    if(S.busy||b.disabled)return;
-   const outcome=b.dataset.outcome;
-   const buttons=[...document.querySelectorAll('[data-action="record-result"]')].map(x=>[x,x.disabled]);
+   const outcome=b.dataset.outcome,flatRepair=action==='repair-flat-tire',tireIndex=Number(b.dataset.tireIndex);
+   if(flatRepair&&(perItem(id)?.state!=='workshop'||!flatTireRepairProjects(effectiveItem(perItem(id))).some(p=>p.flatTireIndex===tireIndex)))return;
+   const buttons=[...document.querySelectorAll('[data-action="record-result"],[data-action="repair-flat-tire"]')].map(x=>[x,x.disabled]);
    buttons.forEach(([x])=>x.disabled=true);
    perform(async()=>{
      try{
-       const r=await rpc('record_work_result',{p_team:S.member.team_id,p_project:id,p_outcome:outcome});
+       const r=flatRepair?await rpc('repair_flat_tire',{p_team:S.member.team_id,p_component:id,p_tire:tireIndex,p_outcome:outcome}):await rpc('record_work_result',{p_team:S.member.team_id,p_project:id,p_outcome:outcome});
        if(r.built)closeTransferredItem();
        await refresh();if(dialog.open&&!S.preview)renderDetail();
        const spent=[['Scrap',r.scrap_spent],['Oil',r.oil_spent],['Crystals',r.crystals_spent]].filter(([,v])=>v>0).map(([name,v])=>v+' '+name).join(', ');
-       toast((r.built?'Construction complete! Component added to Workshop.':r.completed?'Project completed!':`+${r.gained} Progress (${r.progress}/${r.required}).`)+(spent?' Spent '+spent+'.':' No materials spent.'));
+       toast((r.built?'Construction complete! Component added to Workshop.':r.completed?(flatRepair?'Flat Tire #'+tireIndex+' repaired!':'Project completed!'):`+${r.gained} Progress (${r.progress}/${r.required}).`)+(spent?' Spent '+spent+'.':' No materials spent.'));
      }catch(err){
        await refresh().catch(()=>{});
        throw err;

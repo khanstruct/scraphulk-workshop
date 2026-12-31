@@ -27,7 +27,7 @@ export function effective(item,items,projectList,includeModifiers=true){
   const faults=projectList.filter(p=>p.component_id===item.id&&p.action_type==='repair'&&['available','in_progress'].includes(p.status)&&p.damage_effects!=null).sort((a,b)=>String(a.created_at??'').localeCompare(String(b.created_at??''))||String(a.id).localeCompare(String(b.id)));
   for(const p of faults)for(const e of p.damage_effects)applyEffect(result,e);
   if(includeModifiers)for(const m of items.filter(x=>x.parent_component_id===item.id&&x.state==='attached').sort((a,b)=>Number(a.modifier_slot??0)-Number(b.modifier_slot??0)||String(a.id).localeCompare(String(b.id)))){
-    const mod=effective(m,items,projectList,false);for(const e of mod.modifier_effects??[])applyEffect(result,e);
+    const mod=effective(m,items,projectList,false);if(result.is_functional!==false&&mod.is_functional!==false)for(const e of mod.modifier_effects??[])applyEffect(result,e);
   }
   result.weight=Math.max(0,Number(result.weight)||0);result.hp=Math.max(0,Number(result.hp)||0);
   if(result.base_energy_cost!=null)result.base_energy_cost=Number(result.base_energy_cost)===0&&Number(item.energy_cost_override??d.base_energy_cost)===0?0:Math.max(1,Number(result.base_energy_cost)||1);
@@ -37,6 +37,12 @@ export function mountedComponents(items,projects){
   const effectiveItems=items.map(i=>effective(i,items,projects));
   const byId=new Map(effectiveItems.map(x=>[x.id,x]));
   return effectiveItems.filter(x=>x.state==='installed'||(x.state==='attached'&&byId.get(x.parent_component_id)?.state==='installed'));
+}
+// Inoperable parts remain mounted and count for weight/hit locations, but offer
+// no working benefits. Attached modifiers also need an operational host.
+export function operationalMountedComponents(mounted){
+  const byId=new Map(mounted.map(x=>[x.id,x]));
+  return mounted.filter(x=>x.is_functional!==false&&(x.state!=='attached'||byId.get(x.parent_component_id)?.is_functional!==false));
 }
 export function flatTireProfile(component){
   if(component.subcategory!=='wheels'||component.kind==='modifier')return null;
@@ -52,17 +58,29 @@ export function flatTireProfile(component){
   const perTire=s.flat_tire_torque_loss!=null?Math.max(0,Math.floor(Number(s.flat_tire_torque_loss)||0)):Math.floor(torque/count);
   return {count,flats,flatSlots,perTire,loss:flats*perTire};
 }
+export function flatTireRepairProjects(component){
+  const tire=flatTireProfile(component);
+  return (tire?.flatSlots??[]).map(index=>({
+    id:'flat:'+component.id+':'+index,component_id:component.id,flatTireIndex:index,
+    name:'Flat Tire #'+index,action_type:'repair',status:'available',progress:0,
+    required_progress:1,dc:12,scrap_cost:1,oil_cost:0,crystal_cost:0,
+    effects:[{op:'add',path:'stats.torque',value:tire.perTire}]
+  }));
+}
 export function computeOverview(items,projects){
   const installed=mountedComponents(items,projects);
   const byId=new Map(installed.map(x=>[x.id,x]));
-  const devices=installed.filter(x=>x.kind!=='modifier');
+  const operational=operationalMountedComponents(installed);
+  const physicalDevices=installed.filter(x=>x.kind!=='modifier');
+  const devices=operational.filter(x=>x.kind!=='modifier');
+  const physicalChassis=physicalDevices.find(x=>x.category==='structure'&&x.subcategory==='chassis');
   const chassis=devices.find(x=>x.category==='structure'&&x.subcategory==='chassis');
   const engine=devices.find(x=>x.category==='power'&&x.subcategory==='engine');
   const locomotion=devices.filter(x=>x.category==='movement');
   const movement=locomotion.filter(x=>['legs','wheels','treads'].includes(x.subcategory));
   const couplerWeight=Math.floor(installed.filter(x=>x.slug==='station-coupler').reduce((sum,x)=>sum+x.weight,0));
   const otherParts=installed.filter(x=>x.slug!=='station-coupler');
-  const load=otherParts.reduce((sum,x)=>sum+((x.id===chassis?.id||x.category==='movement'||(x.kind==='modifier'&&byId.get(x.parent_component_id)?.category==='movement'))?0:x.weight),couplerWeight);
+  const load=otherParts.reduce((sum,x)=>sum+((x.id===physicalChassis?.id||x.category==='movement'||(x.kind==='modifier'&&byId.get(x.parent_component_id)?.category==='movement'))?0:x.weight),couplerWeight);
   const weight=otherParts.reduce((s,x)=>s+x.weight,couplerWeight);
   const nominalTorque=movement.map(x=>Number(x.stats.torque)||0).sort((a,b)=>b-a).reduce((sum,torque,index)=>sum+Math.max(0,torque-2*index),0);
   const efficiency=Number(engine?.stats.efficiency)||0;
@@ -76,18 +94,18 @@ export function computeOverview(items,projects){
   const baseSpeed=movement.length?Math.min(...movement.map(x=>Number(x.stats.base_speed_ft)||0)):0;
   const valid=Boolean(chassis&&engine&&movement.length&&torque>=weight&&capacity!==null&&load<=capacity);
   const missing=[];
-  if(!engine)missing.push('Missing Engine');
-  if(!chassis)missing.push('Missing Chassis');
-  if(!devices.some(x=>x.subcategory==='operator_station'))missing.push('Missing Operator Station');
-  if(!locomotion.length)missing.push('Missing Locomotion');
-  if(!devices.some(x=>['melee','ranged'].includes(x.category)))missing.push('Missing Weapon');
+  if(!physicalDevices.some(x=>x.subcategory==='engine'))missing.push('Missing Engine');
+  if(!physicalChassis)missing.push('Missing Chassis');
+  if(!physicalDevices.some(x=>x.subcategory==='operator_station'))missing.push('Missing Operator Station');
+  if(!physicalDevices.some(x=>x.category==='movement'))missing.push('Missing Locomotion');
+  if(!physicalDevices.some(x=>['melee','ranged'].includes(x.category)))missing.push('Missing Weapon');
   const warnings=[];
   if(movement.length&&movementBaseEnergy==null)warnings.push('Movement energy cost is not configured for all mounted locomotion components.');
   if(capacity!==null&&load>capacity)warnings.push('Chassis load exceeds capacity.');
   if(movement.length&&torque<weight)warnings.push('Insufficient Torque to move.');
   if(new Set(movement.map(x=>x.subcategory)).size>1)warnings.push('Mixed locomotion: using the lowest Base Speed for the prototype.');
-  const hp=installed.reduce((s,x)=>s+x.hp,0);
-  const ac=chassis?(Number(chassis.stats.base_ac)||0)+installed.reduce((s,x)=>s+(Number(x.stats.ac_bonus)||0),0):null;
+  const hp=operational.reduce((s,x)=>s+x.hp,0);
+  const ac=chassis?(Number(chassis.stats.base_ac)||0)+operational.reduce((s,x)=>s+(Number(x.stats.ac_bonus)||0),0):null;
   const sum=(key,sub)=>devices.filter(x=>Array.isArray(sub)?sub.includes(x.subcategory):x.subcategory===sub).reduce((s,x)=>s+(Number(x.stats[key])||0),0);
   return {hp,ac,capacity,load,weight,torque,nominalTorque,tireLoss,speed:valid?baseSpeed+Math.floor((torque-weight)/5)*5:0,efficiency,movementBaseEnergy,movementEnergy,
     battery:sum('energy_capacity',['energy_storage','battery']),capacitor:sum('protected_energy',['energy_storage','capacitor']),operators:sum('operator_capacity','operator_station'),missing,warnings};
@@ -102,16 +120,22 @@ export function compatibility(mod,device){
 }
 // Presentation is derived from the same construction records that change stats.
 // Repairs never count as upgrades, and a negative trait does not imply damage.
-export function cardPresentation(item,projects,items=[]){
+export function cardPresentation(item,projects,items=[],current=null){
   const p=(projects??[]).filter(x=>x.component_id===item.id);
   const open=p.filter(x=>['available','in_progress'].includes(x.status));
   const building=item.state==='building';
-  const damaged=!building&&(item.is_functional===false||open.some(x=>x.action_type==='repair')||Number(item.stats_overrides?.flat_tires)>0);
+  const c=current??effective(item,items,projects??[]);
+  const flatRepairs=flatTireRepairProjects(c);
+  const repairs=[...open.filter(x=>x.action_type==='repair'),...flatRepairs];
+  const inoperable=c.is_functional===false;
+  const damaged=!building&&item.state!=='salvaged'&&(inoperable||repairs.length>0);
+  const ready=!building&&item.state!=='salvaged'&&!inoperable;
+  const damageNames=damaged?[...new Set(repairs.map(x=>x.name).concat(inoperable&&repairs.length===0?['Inoperable']:[]))]:[];
   const upgraded=item.state!=='salvaged'&&p.some(x=>x.action_type==='upgrade'&&x.status==='completed');
   const state=item.state==='attached'?(items.find(x=>x.id===item.parent_component_id)?.state??'attached'):item.state;
   const location=({unclaimed:'Discover',storage:'In Storage',workshop:'In Workshop',building:'In Workshop',installed:'Mounted',attached:'Mounted',salvaged:'Salvaged'})[state]??labelize(state);
-  return {damaged,building,upgraded,location,condition:item.state==='salvaged'?'Destroyed':building?'Under Construction':damaged?'Damaged':'Ready',
-    upgrades:open.filter(x=>x.action_type==='upgrade'),repairs:open.filter(x=>x.action_type==='repair')};
+  return {damaged,ready,inoperable,damageNames,building,upgraded,location,condition:item.state==='salvaged'?'Destroyed':building?'Under Construction':damaged?'Damaged':'Ready',
+    upgrades:open.filter(x=>x.action_type==='upgrade'),repairs};
 }
 export function statChanges(meta,paths){
   const matches=p=>(p.effects??[]).some(e=>paths.includes(e.path));
@@ -206,7 +230,7 @@ export function componentTraits(component){
   return traits;
 }
 export function overviewTraits(items,projects){
-  const mounted=mountedComponents(items,projects);
+  const mounted=operationalMountedComponents(mountedComponents(items,projects));
   const grouped=new Map();
   for(const component of mounted){
     for(const trait of componentTraits(component)){

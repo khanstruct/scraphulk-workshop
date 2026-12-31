@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import {effective,flatTireProfile,flatTireRepairProjects,cardPresentation,computeOverview} from '../model.js';
+const d={id:'wheeldef',name:'Industrial Wheels',category:'movement',subcategory:'wheels',kind:'device',weight:2,hp:6,base_energy_cost:4,stats:{torque:16,tire_count:2,base_speed_ft:30},special_features:[{key:'flat_tire',description:'Each flat tire reduces Torque.'}]};
+const wheels={id:'w1',definition_id:d.id,definition:d,state:'workshop',is_functional:true,stats_overrides:{flat_tire_slots:[1,2],flat_tires:2}};
+const healthy={...wheels,stats_overrides:{flat_tire_slots:[],flat_tires:0}};
+const profile=flatTireProfile(effective(wheels,[wheels],[]));
+assert.deepEqual(profile.flatSlots,[1,2]);assert.equal(profile.loss,16);
+const repairs=flatTireRepairProjects(effective(wheels,[wheels],[]));
+assert.deepEqual(repairs.map(p=>[p.name,p.scrap_cost,p.dc,p.required_progress,p.effects[0].value]),[['Flat Tire #1',1,12,1,8],['Flat Tire #2',1,12,1,8]]);
+const damaged=cardPresentation(wheels,[],[wheels]);assert.equal(damaged.damaged,true);assert.equal(damaged.ready,true);
+assert.equal(cardPresentation(healthy,[],[healthy]).damaged,false);
+assert.equal(cardPresentation({...wheels,is_functional:false},[],[wheels]).ready,false);
+const one={...wheels,state:'installed',stats_overrides:{flat_tire_slots:[2],flat_tires:1}};
+const frame={id:'chassis',state:'installed',definition:{name:'Chassis',category:'structure',subcategory:'chassis',kind:'device',weight:2,hp:35,stats:{base_ac:10,weight_capacity:32}},is_functional:true};
+const engine={id:'engine',state:'installed',definition:{name:'Engine',category:'power',subcategory:'engine',kind:'device',weight:6,hp:10,stats:{efficiency:3}},is_functional:true};
+assert.equal(computeOverview([one,frame,engine],[]).torque,8);
+const two={...one,stats_overrides:{flat_tire_slots:[],flat_tires:0}};
+assert.equal(computeOverview([two,frame,engine],[]).torque,16);
+const inoperable={...one,is_functional:false};
+const broken=computeOverview([inoperable,frame,engine],[]);
+assert.equal(broken.weight,10);assert.equal(broken.hp,45);assert.equal(broken.torque,0);
+assert.equal(broken.speed,0);assert.equal(computeOverview([one,frame,engine],[]).hp,51);
+
+// Render the real card and Overview functions in a minimal document fixture.
+const dir=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+const dialog={open:false,showModal(){this.open=true},close(){this.open=false},addEventListener(){}};
+const detail={innerHTML:''},stub={addEventListener(){}};
+globalThis.document={querySelector:s=>s==='#detail'?dialog:s==='#detail-content'?detail:stub,addEventListener(){}};
+globalThis.window={addEventListener(){}};
+globalThis.location={hash:'',search:'',href:'https://example.test/'};
+const source=fs.readFileSync(path.join(dir,'app.js'),'utf8')
+ .replace(/from '\.\/model\.js\?[^']+'/, "from '"+pathToFileURL(path.join(dir,'model.js')).href+"'")
+ .replace(/\bstart\(\);\s*$/,'export {S,renderDetail,renderOverview,itemCard};');
+const {S,renderDetail,renderOverview,itemCard}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+Object.assign(S,{team:{name:'Test Hulk',scrap:10,oil:10,conduit_crystals:10},member:{role:'crew'},items:[wheels],selected:wheels.id,projects:[],repairDefinitions:[],salvageQuotes:{}});
+renderDetail();
+assert.ok(detail.innerHTML.includes('Flat Tire #1'));assert.ok(detail.innerHTML.includes('Flat Tire #2'));
+assert.ok(detail.innerHTML.includes('data-action="repair-flat-tire"'));
+assert.ok(!detail.innerHTML.includes('data-flat-tire='));
+assert.ok(detail.innerHTML.includes('condition damaged">Damaged</span> · <span class="condition ready">Ready'));
+S.items=[one,frame,engine];S.member={role:'crew',can_engineer:true};renderDetail();
+assert.ok(detail.innerHTML.includes('data-flat-tire="w1"'));
+assert.ok(!detail.innerHTML.includes('data-action="repair-flat-tire"'));
+const overview=renderOverview();
+assert.ok(overview.includes('Component damage'));assert.ok(overview.includes('Flat Tire #2'));
+assert.ok(overview.includes('component-damage value-negative">Flat Tire #2'));
+assert.ok(overview.includes('condition damaged">Damaged</span> · <span class="condition ready">Ready'));
+S.items=[inoperable,frame,engine];const card=itemCard(inoperable);
+assert.ok(card.includes('condition damaged">Damaged'));assert.ok(!card.includes('condition ready">Ready'));
+S.items=[healthy];renderDetail();
+assert.ok(!detail.innerHTML.includes('Flat Tire #1'));assert.ok(!detail.innerHTML.includes('data-action="repair-flat-tire"'));
+console.log('Flat tire repairs, separate slots, Overview damage summaries, and damaged/ready states passed.');
