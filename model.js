@@ -110,18 +110,55 @@ export function statChanges(meta,paths){
   return {upgrade:meta.upgrades.filter(matches),repair:meta.repairs.filter(matches)};
 }
 export const featureInfo={
+  exposed:['Exposed','negative'],
+  exposed_operator:['Exposed','negative'],
+  fragile:['Fragile','negative'],
   battery:['Energy Storage','positive'],
   ignore_difficult_terrain:['Terrain Adaptation','positive'],
   unstable_firing:['Unstable Firing','negative'],
   flat_tire:['Flat Tires','negative'],
   convert_two_to_one:["Fortune's Favor",'positive']
 };
+// Vulnerability is separate from physical component weight. Trait bonuses stack.
+const vulnerabilityTraitKeys=new Set(['exposed','exposed_operator','fragile']);
+function numericVulnerability(v){const value=Number(v);return Number.isFinite(value)?Math.trunc(value):0}
+export function traitVulnerability(feature){
+ const explicit=feature?.vulnerability??feature?.vulnerability_bonus;
+ if(explicit!=null)return numericVulnerability(explicit);
+ const key=String(feature?.key??'').toLowerCase();
+ return vulnerabilityTraitKeys.has(key)?1:0;
+}
+export function componentVulnerability(component){
+ return numericVulnerability(component.stats?.vulnerability)+
+ (component.special_features??[]).reduce((total,feature)=>total+traitVulnerability(feature),0);
+}
+export function hitLocationTable(components){
+ const weighted=components.map(c=>({id:c.id,vulnerability:componentVulnerability(c),weight:Math.max(1,1+componentVulnerability(c))}));
+ const total=weighted.reduce((sum,c)=>sum+c.weight,0);
+ if(!total)return null;
+ const dice=[4,6,8,10,12,20];
+ let count=1,sides=dice.find(s=>s>=total);
+ while(sides==null){count++;sides=dice.find(s=>s**count>=total)}
+ const outcomes=sides**count;
+ const scale=Math.floor(outcomes/total);
+ let next=1;
+ const entries=weighted.map(c=>{
+  const first=next,last=next+c.weight*scale-1;next=last+1;
+  return {...c,first,last};
+ });
+ return {count,sides,outcomes,scale,total,entries,rerollStart:next<=outcomes?next:null};
+}
+export function hitRange(first,last){return first===last?String(first):first+'–'+last}
 export function traitInfo(feature){
   const key=String(feature?.key??'');
   const known=featureInfo[key];
   const polarity=['positive','negative','neutral'].includes(feature?.polarity)?feature.polarity:known?.[1]??'neutral';
+  const vulnerability=traitVulnerability(feature);
+  const baseDescription=String(feature?.description??'').trim();
+  const bonusText=vulnerability?(vulnerability>0?'+'+vulnerability:String(vulnerability))+' Vulnerability.':'';
+  const description=bonusText&&!/[+−-]\s*\d+\s+Vulnerability/i.test(baseDescription)?[baseDescription,bonusText].filter(Boolean).join(' '):baseDescription;
   return {key,name:feature?.name??feature?.label??known?.[0]??(labelize(key)||'Trait'),
-    description:feature?.description??'',polarity};
+    description,polarity:vulnerability>0?'negative':vulnerability<0?'positive':polarity,vulnerability};
 }
 // Trait text is evaluated from current component values, not from stale card text.
 export function componentTraits(component){
@@ -160,7 +197,7 @@ export function overviewTraits(items,projects){
   return [...grouped.values()].sort((a,b)=>a.name.localeCompare(b.name));
 }
 // A positive cost is a burden; a positive capability is a benefit.
-const burdens=new Set(['weight','base_energy_cost','adjusted_energy_cost','stats.energy_cost','stats.transport_weight','stats.transport_weight_bonus']);
+const burdens=new Set(['weight','base_energy_cost','adjusted_energy_cost','stats.energy_cost','stats.transport_weight','stats.transport_weight_bonus','stats.vulnerability']);
 const capabilities=new Set(['hp','stats.base_ac','stats.ac_bonus','stats.weight_capacity','stats.torque','stats.base_speed_ft','stats.range_ft','stats.reach_ft','stats.attack_bonus','stats.efficiency','stats.energy_capacity','stats.protected_energy','stats.operator_capacity','stats.damage_dice_count','stats.damage_die_sides','stats.damage_bonus','stats.damage']);
 export function valuePolarity(path,value){
   if(typeof value!=='number'||!Number.isFinite(value)||value===0)return 'neutral';

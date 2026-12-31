@@ -1,4 +1,4 @@
-import {categoryInfo,labelize,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,flatTireProfile,componentTraits,overviewTraits,missingWorkMaterials,resourceList} from './model.js?v=station-20261230';
+import {categoryInfo,labelize,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,flatTireProfile,componentTraits,overviewTraits,missingWorkMaterials,resourceList,hitLocationTable,hitRange} from './model.js?v=hit-locations-20261230';
 
 const SUPABASE_URL='https://ldvphdtvuwemmnolnsjy.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY='sb_publishable_KX1j-PNq_AylKzphq_YCUQ_uzAHvJMR';
@@ -124,12 +124,12 @@ function statSummary(c){
  if(c.kind==='modifier')return 'Transferable modifier';
  return `${c.weight} Wt · ${c.hp} HP`;
 }
-function itemCard(item){
+function itemCard(item,hit=null){
  const c=effectiveItem(item),cat=categoryInfo[c.category]??['Component','◇'],image=c.image_url?getImage(c.image_url):null;
  const sub=labelize(c.subcategory),mod=c.kind==='modifier'?' · Modifier':'',count=S.items.filter(x=>x.parent_component_id===item.id).length,meta=cardPresentation(item,S.projects,S.items);
- return `<button type="button" class="component-card category-${esc(c.category)}" data-action="open" data-id="${esc(item.id)}"><span class="thumb">${image?`<img src="${esc(image)}" alt="">`:esc(cat[1])}</span><span><span class="name">${esc((meta.upgraded?'Upgraded ':'')+c.name)}</span><br><span class="kind">${esc(sub+mod)}${count?' · '+count+' attached':''}${item.state==='installed'&&c.subcategory==='operator_station'&&(item.operator_ids??[]).length?' · '+esc(item.operator_ids.map(stationOperatorName).join(', ')):''}</span><br><span class="meta">${esc(statSummary(c))} · <span class="condition ${meta.building?'building':meta.damaged?'damaged':'ready'}">${meta.condition}</span></span></span><span class="arrow" aria-hidden="true">›</span></button>`
+ return `<button type="button" class="component-card category-${esc(c.category)}" data-action="open" data-id="${esc(item.id)}"><span class="thumb">${image?`<img src="${esc(image)}" alt="">`:esc(cat[1])}</span><span><span class="name">${hit?`<span class="hit-number" title="Hit location ${esc(hitRange(hit.first,hit.last))}${hit.vulnerability>0?' · +'+esc(hit.vulnerability)+' Vulnerability':''}">${esc(hitRange(hit.first,hit.last))}</span> `:''}${esc((meta.upgraded?'Upgraded ':'')+c.name)}</span><br><span class="kind">${esc(sub+mod)}${count?' · '+count+' attached':''}${item.state==='installed'&&c.subcategory==='operator_station'&&(item.operator_ids??[]).length?' · '+esc(item.operator_ids.map(stationOperatorName).join(', ')):''}</span><br><span class="meta">${esc(statSummary(c))} · <span class="condition ${meta.building?'building':meta.damaged?'damaged':'ready'}">${meta.condition}</span></span></span><span class="arrow" aria-hidden="true">›</span></button>`
 }
-function listCards(items,empty){return items.length?`<div class="component-grid">${items.map(itemCard).join('')}</div>`:`<div class="empty">${esc(empty)}</div>`}
+function listCards(items,empty){return items.length?`<div class="component-grid">${items.map(item=>itemCard(item)).join('')}</div>`:`<div class="empty">${esc(empty)}</div>`}
 const sortItems=items=>[...items].sort((a,b)=>String(a.definition?.category??'').localeCompare(String(b.definition?.category??''))||cName(a).localeCompare(cName(b)));
 function sourceLabels(sources=[]){
  const counts=new Map();for(const s of sources)counts.set(s.name,(counts.get(s.name)??0)+1);
@@ -254,6 +254,23 @@ function renderStation(){
  return header+`<article class="hulk-statblock station-statblock"><header class="hulk-statblock-header"><div><h2>${esc(S.member.display_name)}</h2><p>${esc(c.name)}</p>${other.length?'<p class="muted">Shared with '+esc(other.map(stationOperatorName).join(', '))+'</p>':''}</div>${btn('Manage Station','open',seat.id,'secondary small')}</header><dl class="hulk-core">${hulkCore('Operators',(seat.operator_ids??[]).length+' / '+(c.stats.operator_capacity??1))}${hulkCore('HP','+'+c.hp,'positive')}${hulkCore('Weight',c.weight,'negative')}</dl>${!seat.is_functional?'<div class="notice error">Station is inoperable.</div>':''}${traits.length?`<section class="hulk-traits"><h2>Station traits</h2>${traits.map(t=>traitCard(t)).join('')}</section>`:''}<section class="hulk-traits hulk-actions"><h2>Actions</h2>${seat.is_functional&&actions.length?actions.map(stationActionRow).join(''):'<p class="muted">No available connected actions. Open Manage Station to link installed components.</p>'}</section></article>`;
 }
 
+function renderHitLocations(installed){
+ const table=hitLocationTable(installed.map(effectiveItem));
+ if(!table)return '<div class="section-head"><h2>Installed components</h2></div>'+listCards(installed,'Nothing installed. Add a component from the Workshop.');
+ const {count,sides,outcomes,entries,rerollStart}=table;
+ const roll=count+'d'+sides;
+ const reroll=rerollStart==null?'':', Reroll '+(rerollStart===outcomes?rerollStart+'s':hitRange(rerollStart,outcomes));
+ const summary=`<div class="section-head hit-location-head"><h2>Installed components</h2><strong class="hit-roll">Hit: ${esc(roll+(count>1?' (ordered)':'')+reroll)}</strong></div>`;
+ let instructions='';
+ if(count>1){
+   const indexFormula=count===2?`(${sides} × (first die − 1)) + second die`:
+     `Starting at 0, for each die multiply the running number by ${sides} and add the die result minus 1. Add 1 at the end.`;
+   const lookup=count===2&&sides<=12?`<div class="hit-lookup-scroll"><table class="hit-lookup"><caption>First die = row; second die = column</caption><thead><tr><th scope="col">Die</th>${Array.from({length:sides},(_,i)=>'<th scope="col">'+(i+1)+'</th>').join('')}</tr></thead><tbody>${Array.from({length:sides},(_,i)=>'<tr><th scope="row">'+(i+1)+'</th>'+Array.from({length:sides},(_,j)=>{const number=i*sides+j+1;return '<td'+(rerollStart!=null&&number>=rerollStart?' class="hit-reroll-cell"':'')+'>'+number+'</td>'}).join('')+'</tr>').join('')}</tbody></table></div>`:'';
+   instructions=`<details class="hit-roll-help"><summary>How to read ${esc(roll)}</summary><p class="muted small">Roll the dice in order (do not add their faces). ${count===2?'Hit number = ':''}${esc(indexFormula)}. ${rerollStart!=null?'If the result is in the reroll range, reroll all dice.':''}</p>${lookup}</details>`;
+ }
+ const byId=new Map(entries.map(e=>[e.id,e]));
+ return summary+instructions+`<div class="component-grid">${installed.map(item=>itemCard(item,byId.get(item.id))).join('')}</div>`;
+}
 function renderOverview(){
  const o=computeOverview(S.items,S.projects);
  const installed=sortItems(S.items.filter(c=>c.state==='installed'));
@@ -275,7 +292,7 @@ function renderOverview(){
  ${o.warnings.length?`<div class="warnings"><ul>${o.warnings.map(w=>'<li>'+esc(w)+'</li>').join('')}</ul></div>`:''}
  ${hasMounted('engine')?`${statBlockTraits()}${statBlockActions()}`:''}
  </article>
- <div class="section-head"><h2>Installed components</h2><span class="muted">${installed.length} devices</span></div>${listCards(installed,'Nothing installed. Add a component from the Workshop.')}`;
+ ${renderHitLocations(installed)}`;
 }
 function renderInventory(){
  const inShop=S.tab==='workshop',base=S.items.filter(x=>x.state===S.tab),active=inShop?S.items.filter(x=>x.state==='building'):[],catOptions=Object.entries(categoryInfo).map(([k,[l]])=>`<option value="${k}" ${S.filter===k?'selected':''}>${l}</option>`).join('');
@@ -500,10 +517,10 @@ function renderDetail(){
    stats.push(salvageStat('Energy Cost',cost,meta,['base_energy_cost'],valuePolarity('base_energy_cost',c.base_energy_cost)));
  }
  const tire=flatTireProfile(c);
- const statLabels={weight_capacity:'Capacity',base_ac:'Base AC',torque:'Torque',base_speed_ft:'Base Speed',range_ft:'Range',reach_ft:'Reach',attack_bonus:'Attack',efficiency:'Efficiency',energy_capacity:'Battery Capacity',protected_energy:'Protected Energy',operator_capacity:'Operators',occupant_size:'Occupant size',ac_bonus:'AC Bonus',tire_count:'Tires'};
+ const statLabels={weight_capacity:'Capacity',base_ac:'Base AC',torque:'Torque',base_speed_ft:'Base Speed',range_ft:'Range',reach_ft:'Reach',attack_bonus:'Attack',efficiency:'Efficiency',energy_capacity:'Battery Capacity',protected_energy:'Protected Energy',operator_capacity:'Operators',occupant_size:'Occupant size',ac_bonus:'AC Bonus',tire_count:'Tires',vulnerability:'Vulnerability'};
  for(const [k,v] of Object.entries(s)){
    if(['damage_dice_count','damage_die_sides','damage_bonus','minimum_weight','flat_tires','flat_tire_slots','flat_tire_torque_loss'].includes(k)||v==null||typeof v==='object')continue;
-   const display=k==='torque'&&tire?.loss?Math.max(0,n(v)-tire.loss)+' / '+v:k.endsWith('_ft')?v+' ft.':(['attack_bonus','ac_bonus'].includes(k)&&v>=0?'+'+v:typeof v==='string'?labelize(v):v);
+   const display=k==='torque'&&tire?.loss?Math.max(0,n(v)-tire.loss)+' / '+v:k.endsWith('_ft')?v+' ft.':(['attack_bonus','ac_bonus','vulnerability'].includes(k)&&v>=0?'+'+v:typeof v==='string'?labelize(v):v);
    stats.push(salvageStat(k==='torque'&&tire?.loss?'Torque (current / base)':statLabels[k]??labelize(k),display,meta,['stats.'+k],k==='torque'&&tire?.loss?'negative':valuePolarity('stats.'+k,v)));
  }
  if(s.damage_dice_count!=null)stats.push(salvageStat('Damage',damageString(s),meta,['stats.damage_dice_count','stats.damage_die_sides','stats.damage_bonus'],valuePolarity('stats.damage',s.damage_dice_count)));
