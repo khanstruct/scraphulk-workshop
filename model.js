@@ -215,7 +215,10 @@ export function hitLocationTable(components){
  const weighted=components.filter(c=>c.kind!=='modifier').map(c=>({id:c.id,vulnerability:componentVulnerability(c),weight:Math.max(1,1+componentVulnerability(c))}));
  const total=weighted.reduce((sum,c)=>sum+c.weight,0);
  if(!total)return null;
- const dice=[4,6,8,10,12,20];
+ // Keep the familiar small dice for up to 20 weighted locations, then
+ // use ordinary percentile dice for up to 100. Ordered dice are only a
+ // fallback for exceptionally large builds exceeding 100 weighted locations.
+ const dice=total>20?[4,6,8,10,12,20,100]:[4,6,8,10,12,20];
  // Prefer a single roll and the smallest die that divides the pool evenly.
  // If no die at that dice count avoids a reroll, use the smallest sufficient die.
  let count=1,candidates=dice.filter(s=>s>=total);
