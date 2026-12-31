@@ -29,6 +29,10 @@ export function effective(item,items,projectList,includeModifiers=true){
   if(includeModifiers)for(const m of items.filter(x=>x.parent_component_id===item.id&&x.state==='attached').sort((a,b)=>Number(a.modifier_slot??0)-Number(b.modifier_slot??0)||String(a.id).localeCompare(String(b.id)))){
     const mod=effective(m,items,projectList,false);if(result.is_functional!==false&&mod.is_functional!==false)for(const e of mod.modifier_effects??[])applyEffect(result,e);
   }
+  // Complete efficiency loss takes precedence over other active faults or bonuses,
+  // regardless of their original creation or reactivation order.
+  if(faults.some(p=>p.damage_effects.some(e=>e.path==='stats.efficiency'&&e.op==='set'&&e.value===0)))result.stats.efficiency=0;
+  else if(result.stats.efficiency!=null)result.stats.efficiency=Math.max(0,Number(result.stats.efficiency)||0);
   result.weight=Math.max(0,Number(result.weight)||0);result.hp=Math.max(0,Number(result.hp)||0);
   if(result.base_energy_cost!=null)result.base_energy_cost=Number(result.base_energy_cost)===0&&Number(item.energy_cost_override??d.base_energy_cost)===0?0:Math.max(1,Number(result.base_energy_cost)||1);
   return result;
@@ -262,6 +266,7 @@ export function valuePolarity(path,value){
   return 'neutral';
 }
 export function changePolarity(effect){
+  if(effect.op==='restore')return 'positive';
   if(effect.op==='add')return valuePolarity(effect.path,Number(effect.value));
   if(effect.path==='is_functional'&&effect.op==='set')return effect.value?'positive':'negative';
   if(effect.path==='special_features'){
