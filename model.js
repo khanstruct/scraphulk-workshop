@@ -141,6 +141,28 @@ export function cardPresentation(item,projects,items=[],current=null){
   return {damaged,ready,inoperable,damageNames,building,upgraded,location,condition:item.state==='salvaged'?'Destroyed':building?'Under Construction':damaged?'Damaged':'Ready',
     upgrades:open.filter(x=>x.action_type==='upgrade'),repairs};
 }
+// A leg damage check occurs when a mounted pair becomes damaged, not every round.
+export function legDamageCheck(item,items,projects){
+  if(!item||item.state!=='installed'||item.definition?.category!=='movement'||item.definition?.subcategory!=='legs'||item.definition?.kind!=='device')return null;
+  const current=effective(item,items,projects);
+  const base=Number(current.stats.leg_damage_dc);
+  if(!Number.isFinite(base)||base<=0||!cardPresentation(item,projects,items,current).damaged)return null;
+  const supports=items.filter(other=>other.id!==item.id&&other.state==='installed'&&other.definition?.category==='movement'&&other.definition?.kind==='device')
+    .map(other=>({original:other,current:effective(other,items,projects)}))
+    .filter(({original,current})=>!cardPresentation(original,projects,items,current).damaged);
+  const reduction=supports.filter(({current})=>current.subcategory==='legs')
+    .reduce((sum,{current})=>sum+(Number(current.stats.leg_stability_bonus)||2),0);
+  const otherLocomotion=supports.some(({current})=>current.subcategory!=='legs');
+  const legsOnlyDC=Math.max(0,base-reduction);
+  const dc=otherLocomotion?Math.min(1,legsOnlyDC):legsOnlyDC;
+  return {base,dc,otherLocomotion,reduction};
+}
+export function legDamageCheckText(item,items,projects){
+  const check=legDamageCheck(item,items,projects);
+  if(!check)return '';
+  return check.dc===0?'When damaged: no Piloting check required (stable support).':
+    'When damaged: DC '+check.dc+' Piloting (Wisdom) check or fall prone.';
+}
 export function statChanges(meta,paths){
   const matches=p=>(p.effects??[]).some(e=>paths.includes(e.path));
   return {upgrade:meta.upgrades.filter(matches),repair:meta.repairs.filter(matches)};
@@ -257,8 +279,8 @@ export function overviewTraits(items,projects){
   return [...grouped.values()].sort((a,b)=>a.name.localeCompare(b.name));
 }
 // A positive cost is a burden; a positive capability is a benefit.
-const burdens=new Set(['weight','base_energy_cost','adjusted_energy_cost','stats.energy_cost','stats.transport_weight','stats.transport_weight_bonus','stats.vulnerability']);
-const capabilities=new Set(['hp','stats.base_ac','stats.ac_bonus','stats.weight_capacity','stats.torque','stats.base_speed_ft','stats.range_ft','stats.reach_ft','stats.attack_bonus','stats.efficiency','stats.energy_capacity','stats.protected_energy','stats.operator_capacity','stats.damage_dice_count','stats.damage_die_sides','stats.damage_bonus','stats.damage']);
+const burdens=new Set(['weight','base_energy_cost','adjusted_energy_cost','stats.energy_cost','stats.transport_weight','stats.transport_weight_bonus','stats.vulnerability','stats.leg_damage_dc','stats.action_energy_cost']);
+const capabilities=new Set(['hp','stats.base_ac','stats.ac_bonus','stats.weight_capacity','stats.torque','stats.base_speed_ft','stats.range_ft','stats.reach_ft','stats.attack_bonus','stats.efficiency','stats.energy_capacity','stats.protected_energy','stats.operator_capacity','stats.damage_dice_count','stats.damage_die_sides','stats.damage_bonus','stats.damage','stats.leg_stability_bonus']);
 export function valuePolarity(path,value){
   if(typeof value!=='number'||!Number.isFinite(value)||value===0)return 'neutral';
   if(burdens.has(path))return value>0?'negative':'positive';
