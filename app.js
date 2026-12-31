@@ -1,4 +1,4 @@
-import {categoryInfo,labelize,subcategoryLabel,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,operationalMountedComponents,flatTireProfile,flatTireRepairProjects,componentTraits,overviewTraits,missingWorkMaterials,resourceList,hitLocationTable,hitRange,visibleRepairProjects,legDamageCheckText} from './model.js?v=percentile-hits-20261231';
+import {categoryInfo,labelize,subcategoryLabel,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,operationalMountedComponents,flatTireProfile,flatTireRepairProjects,componentTraits,overviewTraits,missingWorkMaterials,resourceList,hitLocationTable,hitRange,visibleRepairProjects,legDamageCheckText,balloonProfile} from './model.js?v=balloons-20261231';
 
 const SUPABASE_URL='https://ldvphdtvuwemmnolnsjy.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY='sb_publishable_KX1j-PNq_AylKzphq_YCUQ_uzAHvJMR';
@@ -119,6 +119,7 @@ function statSummary(c){
  const s=c.stats;
  if(c.is_functional===false&&['installed','attached'].includes(c.state))return c.weight+' Wt · Inoperable';
  if(c.kind==='modifier')return 'Transferable modifier';
+ if(balloonProfile(c))return `Lift ${balloonProfile(c).lift} / ${balloonProfile(c).nominalLift} · ${n(s.vertical_speed_ft)} ft. base vertical`;
  if(c.category==='movement')return `Torque ${Math.max(0,n(s.torque)-(flatTireProfile(c)?.loss??0))} · ${n(s.base_speed_ft)} ft. base`;
  if(c.category==='structure'&&c.subcategory==='chassis')return `Capacity ${s.weight_capacity??'—'} · AC ${s.base_ac??'—'}`;
  if(c.subcategory==='engine')return `Efficiency ${s.efficiency??'—'}`;
@@ -158,6 +159,11 @@ function tireCheckboxes(c,title=''){
  return `<div class="tire-check-group"><div class="tire-check-head">${title?`<strong>${esc(title)}</strong>`:''}<span class="${tire.flats?'value-negative':'muted'}">${tire.flats} / ${tire.count} flat · −${tire.perTire} Torque each${tire.flats?' · −'+tire.loss+' total':''}</span></div>
  <div class="tire-checks">${Array.from({length:tire.count},(_,i)=>i+1).map(index=>`<label class="tire-check${tire.flatSlots.includes(index)?' is-flat':''}${canEngineer()?'':' is-readonly'}"><input type="checkbox" data-flat-tire="${esc(c.id)}" data-tire-index="${index}" aria-label="${esc((title||c.name)+' tire '+index+' flat')}" ${tire.flatSlots.includes(index)?'checked':''}${canEngineer()?'':' disabled'}><span>Tire ${index}</span></label>`).join('')}</div></div>`;
 }
+function balloonCheckboxes(c,title=''){
+ const b=balloonProfile(c);if(!b)return '';
+ return `<div class="tire-check-group"><div class="tire-check-head">${title?`<strong>${esc(title)}</strong>`:''}<span class="${b.ruptured?'value-negative':'muted'}">${b.ruptured} / ${b.count} ruptured · ${b.lift} / ${b.nominalLift} Lift</span></div>
+ <div class="tire-checks">${Array.from({length:b.count},(_,i)=>i+1).map(index=>`<label class="tire-check${b.rupturedSlots.includes(index)?' is-flat':''}${canEngineer()?'':' is-readonly'}"><input type="checkbox" data-balloon-rupture="${esc(c.id)}" data-balloon-index="${index}" aria-label="${esc((title||c.name)+' balloon '+index+' ruptured')}" ${b.rupturedSlots.includes(index)?'checked':''}${canEngineer()?'':' disabled'}><span>Balloon ${index}</span></label>`).join('')}</div></div>`;
+}
 function statBlockTraits(){
  const traits=overviewTraits(S.items,S.projects);
  const mounted=mountedComponents(S.items,S.projects);
@@ -182,6 +188,8 @@ function statBlockTraits(){
  });
  const otherTires=tireComponents.filter(c=>!tracked.has(c.id));
  if(otherTires.length)rows.push(`<article class="hulk-trait"><p><strong class="hulk-trait-name">Tire condition.</strong></p>${otherTires.map(c=>tireCheckboxes(c,tireName(c))).join('')}</article>`);
+ const balloons=mounted.filter(c=>balloonProfile(c));
+ if(balloons.length)rows.push(`<article class="hulk-trait"><p><strong class="hulk-trait-name">Balloon condition.</strong> If hit, mark one intact balloon as ruptured. Insufficient Lift causes a fall if airborne.</p>${balloons.map((c,i)=>balloonCheckboxes(c,c.name+(balloons.length>1?' #'+(i+1):''))).join('')}</article>`);
  return `<section class="hulk-traits"><h2>Traits</h2><div class="hulk-trait-list">${rows.join('')||'<p class="muted">No active component traits.</p>'}</div></section>`;
 }
 // Attacks use effective mounted component stats, including completed projects and attached modifiers.
@@ -227,7 +235,7 @@ function statBlockActions(){
  return `<section class="hulk-traits hulk-actions"><h2>Actions</h2><div class="hulk-trait-list">${rows.join('')||'<p class="muted">No mounted attack or action components.</p>'}</div></section>`;
 }
 function hulkCore(label,value,tone='neutral',cost=null,baseCost=null,note=''){
- const energy=cost==null?'':` <span class="value-negative" style="white-space:nowrap" title="Movement energy: ${esc(baseCost)} base − engine efficiency (minimum 1)" aria-label="${esc(cost)} Energy per Movement action">⚡︎ ${esc(cost)}</span>`;
+ const energy=cost==null?'':` <span class="value-negative" style="white-space:nowrap" title="${baseCost==null?'Fixed Energy cost, unaffected by engine efficiency':'Movement energy: '+esc(baseCost)+' base − engine efficiency (minimum 1)'}" aria-label="${esc(cost)} Energy per Movement action">⚡︎ ${esc(cost)}</span>`;
  return `<div class="hulk-core-stat"><dt>${esc(label)}${energy}</dt><dd class="value-${esc(tone)}">${esc(value)}${note?`<small style="display:block;margin-top:6px;color:var(--muted);font:400 11px/1.3 system-ui,sans-serif">${esc(note)}</small>`:''} </dd></div>`;
 }
 function hulkSpec(label,value,tone='neutral',note=''){
@@ -241,15 +249,15 @@ const stationCouplers=station=>S.items.filter(c=>c.state==='attached'&&c.parent_
 function stationTargets(){
  const actions=overviewActions(S.items,S.projects).filter(a=>perItem(a.id)?.definition?.category!=='movement'),o=computeOverview(S.items,S.projects);
  if(operationalMountedComponents(mountedComponents(S.items,S.projects)).some(x=>x.category==='movement'&&x.kind==='device')){
-   actions.unshift({id:'movement',name:'Movement',cost:o.movementEnergy,custom:'Move up to '+o.speed+' ft. Torque '+o.torque+'; Total Weight '+o.weight+'.'});
+   actions.unshift(o.hasBalloons&&!o.hasGroundLocomotion?{id:'movement',name:'Vertical Movement',cost:o.verticalEnergy,custom:'Ascend or descend up to '+o.verticalSpeed+' ft. once per round. Hovering costs no Energy.'}:{id:'movement',name:'Movement',cost:o.movementEnergy,custom:'Move up to '+o.speed+' ft. Torque '+o.torque+'; Total Weight '+o.weight+'.'});
  }
  return actions;
 }
 function stationActionRow(a){
  const cost=a.cost==null?'—':a.cost;
- const parts=a.id==='movement'?S.items.filter(x=>x.state==='installed'&&x.definition?.category==='movement'):[perItem(a.id)].filter(Boolean);
+ const parts=a.id==='vertical-movement'?S.items.filter(x=>x.state==='installed'&&x.definition?.subcategory==='balloon'):a.id==='movement'?S.items.filter(x=>x.state==='installed'&&x.definition?.category==='movement'):[perItem(a.id)].filter(Boolean);
  const details=[...new Map(parts.map(effectiveItem).filter(p=>p.is_functional!==false).flatMap(componentTraits).map(t=>[t.key,t])).values()];
- return `<article class="hulk-trait station-action"><p><strong class="value-negative" title="Adjusted energy cost">⚡︎ ${esc(cost)}</strong> <strong><em>${esc(a.name)}.</em></strong> ${a.custom?esc(a.custom):`<em>${esc(a.type)}:</em> ${esc(a.details)}${a.damage?' <em>Hit:</em> '+esc(a.damage):''}`}</p>${details.map(t=>`<p class="small"><strong>${esc(t.name)}.</strong> ${esc(t.description)}</p>`).join('')}${a.id==='movement'?'':btn('View component','open',a.id,'secondary small')}</article>`;
+ return `<article class="hulk-trait station-action"><p><strong class="value-negative" title="Adjusted energy cost">⚡︎ ${esc(cost)}</strong> <strong><em>${esc(a.name)}.</em></strong> ${a.custom?esc(a.custom):`<em>${esc(a.type)}:</em> ${esc(a.details)}${a.damage?' <em>Hit:</em> '+esc(a.damage):''}`}</p>${details.map(t=>`<p class="small"><strong>${esc(t.name)}.</strong> ${esc(t.description)}</p>`).join('')}${['movement','vertical-movement'].includes(a.id)?'':btn('View component','open',a.id,'secondary small')}</article>`;
 }
 function renderStationControls(item,c){
  const installing=item.state==='workshop',capacity=Math.max(1,Math.floor(n(c.stats.operator_capacity)||1));
@@ -270,7 +278,11 @@ function renderStation(){
  if(!seat)return header+'<div class="panel empty"><h2>No station assigned</h2><p>Install an operator station from the Workshop and select your character, or ask your crew to assign you to an installed station.</p>'+btn('Refresh station','refresh-station-crew','','secondary')+'</div>';
  const c=effectiveItem(seat),functional=c.is_functional!==false,links=seat.station_links??[],actions=stationTargets().filter(a=>links.includes(a.id)),traits=functional?componentTraits(c):[],other=(seat.operator_ids??[]).filter(id=>id!==S.userId);
  // Movement-linked stations also control special actions supplied by locomotion parts.
- if(links.includes('movement'))actions.push(...overviewActions(S.items,S.projects).filter(a=>perItem(a.id)?.definition?.category==='movement'));
+ if(links.includes('movement')){
+   actions.push(...overviewActions(S.items,S.projects).filter(a=>perItem(a.id)?.definition?.category==='movement'));
+   const o=computeOverview(S.items,S.projects);
+   if(o.hasBalloons&&o.hasGroundLocomotion)actions.push({id:'vertical-movement',name:'Vertical Movement',cost:o.verticalEnergy,custom:'Ascend or descend up to '+o.verticalSpeed+' ft. once per round. Hovering costs no Energy.'});
+ }
  const modifierHosts=[seat.id,...S.items.filter(x=>x.state==='installed'&&(links.includes(x.id)||(links.includes('movement')&&x.definition?.category==='movement'))).map(x=>x.id)];
  return header+`<article class="hulk-statblock station-statblock"><header class="hulk-statblock-header"><div><h2>${esc(S.member.display_name)}</h2><p>${esc(c.name)}</p>${other.length?'<p class="muted">Shared with '+esc(other.map(stationOperatorName).join(', '))+'</p>':''}</div>${btn('Manage Station','open',seat.id,'secondary small')}</header><dl class="hulk-core">${hulkCore('Operators',functional?(seat.operator_ids??[]).length+' / '+(c.stats.operator_capacity??1):'0 / 0')}${hulkCore('HP','+'+(functional?c.hp:0),'positive')}${hulkCore('Weight',c.weight,'negative')}</dl>${!functional?'<div class="notice error">Station is inoperable.</div>':''}${traits.length?`<section class="hulk-traits"><h2>Station traits</h2>${traits.map(t=>traitCard(t)).join('')}</section>`:''}<section class="hulk-traits hulk-actions"><h2>Actions</h2>${functional&&actions.length?actions.map(stationActionRow).join(''):'<p class="muted">No available connected actions. Open Manage Station to link installed components.</p>'}</section>${attachedModifierCards(modifierHosts)}</article>`;
 }
@@ -316,11 +328,12 @@ function renderOverview(){
  return `<div class="toolbar"><div><h1>Scraphulk Overview</h1></div>${btn('Open salvage card','scan','','secondary')}</div>
  <article class="hulk-statblock">
  <header class="hulk-statblock-header"><div><div class="hulk-name-row"><h2>${esc(S.team.name)}</h2>${canPilot()?'<button class="hulk-name-edit" type="button" data-action="rename-hulk" aria-label="Edit Scraphulk name" title="Edit Scraphulk name">✎</button>':''}</div>${o.missing.length?`<p class="muted value-negative"><strong>${esc(o.missing.join(' • '))}</strong></p>`:''}</div></header>
- ${hasMounted('engine')?`<dl class="hulk-core">${hulkCore('Armor Class',o.ac??'—',o.ac==null?'neutral':'positive')}${hulkCore('Hit Points',o.hp,'positive')}${hulkCore('Movement',o.speed+' ft.',o.speed?'positive':'negative',o.movementEnergy,o.movementBaseEnergy,'Base Speed + 5 ft. for every full 5 Torque above Total Weight')}</dl>
+ ${hasMounted('engine')?`<dl class="hulk-core">${hulkCore('Armor Class',o.ac??'—',o.ac==null?'neutral':'positive')}${hulkCore('Hit Points',o.hp,'positive')}${hulkCore(o.hasBalloons?'Ground Movement':'Movement',o.speed+' ft.',o.speed?'positive':'negative',o.movementEnergy,o.movementBaseEnergy,'Base Speed + 5 ft. for every full 5 Torque above Total Weight')}${o.hasBalloons?hulkCore('Vertical Movement',o.verticalSpeed+' ft.',o.verticalSpeed?'positive':'negative',o.verticalSpeed?o.verticalEnergy:null,null,'Base Vertical Speed + 5 ft. per full 5 Lift above Total Weight; 1 Energy per working balloon component')+hulkCore('Flying Movement','0 ft.','neutral',null,null,'Requires horizontal propulsion.'):''}</dl>
  <dl class="hulk-specs">
  ${hulkSpec('Chassis Load',o.load+' / '+(o.capacity??'—'),loaded?'negative':'neutral')}
  ${hulkSpec('Total Weight',o.weight,o.weight?'negative':'neutral')}
- ${hulkSpec('Torque',o.torque,underpowered?'negative':'positive',o.tireLoss?'−'+o.tireLoss+' from flat tires':'')}
+ ${(!o.hasBalloons||o.hasGroundLocomotion)?hulkSpec('Torque',o.torque,underpowered?'negative':'positive',o.tireLoss?'−'+o.tireLoss+' from flat tires':''):''}
+ ${o.hasBalloons?hulkSpec('Lift',o.lift+' / '+o.maxLift,o.fallRisk?'negative':'positive',o.maxLift>o.lift?'−'+(o.maxLift-o.lift)+' from ruptures or damage':''):''}
  ${hulkSpec('Engine Efficiency',o.efficiency,o.efficiency?'positive':'neutral')}
  ${hasStorageStat('energy_capacity')?hulkSpec('Battery',o.battery+' E',o.battery?'positive':'neutral'):''}
  ${hasStorageStat('protected_energy')?hulkSpec('Capacitor',o.capacitor+' E',o.capacitor?'positive':'neutral'):''}
@@ -436,6 +449,7 @@ async function saveHulkName(form){
 }
 function damageString(s){if(s.damage_dice_count==null||s.damage_die_sides==null)return '—';const b=n(s.damage_bonus);return s.damage_dice_count+'d'+s.damage_die_sides+(b>0?'+'+b:b<0?String(b):'')}
 function effectText(e){
+ if(/^stats\.balloon_\d+_ruptured$/.test(e.path??'')&&e.op==='set')return (e.value?'Rupture':'Restore')+' Balloon #'+e.path.match(/\d+/)[0];
  if(e.path==='is_functional'&&e.op==='set')return e.value?'Restore Operation':'Disable Operation';
  const labels={'stats.attack_bonus':'Attack','stats.range_ft':'Range','stats.damage_dice_count':'Damage dice','stats.base_speed_ft':'Base Speed','stats.torque':'Torque','stats.weight_capacity':'Weight Capacity','stats.base_ac':'AC','stats.ac_bonus':'AC','stats.energy_capacity':'Battery Capacity','stats.operator_capacity':'Operator Capacity','stats.occupant_size':'Occupant size','stats.protected_energy':'Protected Energy','base_energy_cost':'Energy Cost','weight':'Weight','hp':'HP','special_features':'Feature'};
  const label=labels[e.path]??labelize(String(e.path??'').replace(/^stats\./,''));
@@ -566,11 +580,12 @@ function renderDetail(){
    stats.push(salvageStat('Energy Cost',cost,meta,['base_energy_cost'],valuePolarity('base_energy_cost',c.base_energy_cost)));
  }
  const tire=flatTireProfile(c);
- const statLabels={weight_capacity:'Capacity',base_ac:'Base AC',torque:'Torque',base_speed_ft:'Base Speed',range_ft:'Range',reach_ft:'Reach',attack_bonus:'Attack',efficiency:'Efficiency',energy_capacity:'Battery Capacity',protected_energy:'Protected Energy',operator_capacity:'Operators',occupant_size:'Occupant size',ac_bonus:'AC Bonus',tire_count:'Tires',vulnerability:'Vulnerability',leg_damage_dc:'Damage Check DC',leg_stability_bonus:'Stability Bonus'};
+ const balloon=balloonProfile(c);
+ const statLabels={lift:'Lift',vertical_speed_ft:'Base Vertical Speed',balloon_count:'Balloons',weight_capacity:'Capacity',base_ac:'Base AC',torque:'Torque',base_speed_ft:'Base Speed',range_ft:'Range',reach_ft:'Reach',attack_bonus:'Attack',efficiency:'Efficiency',energy_capacity:'Battery Capacity',protected_energy:'Protected Energy',operator_capacity:'Operators',occupant_size:'Occupant size',ac_bonus:'AC Bonus',tire_count:'Tires',vulnerability:'Vulnerability',leg_damage_dc:'Damage Check DC',leg_stability_bonus:'Stability Bonus'};
  for(const [k,v] of Object.entries(s)){
-   if(['damage_dice_count','damage_die_sides','damage_bonus','minimum_weight','flat_tires','flat_tire_slots','flat_tire_torque_loss','action_name','action_description','action_energy_cost'].includes(k)||v==null||typeof v==='object')continue;
-   const display=k==='torque'&&tire?.loss?Math.max(0,n(v)-tire.loss)+' / '+v:k.endsWith('_ft')?v+' ft.':(['attack_bonus','ac_bonus','vulnerability','leg_stability_bonus'].includes(k)&&v>=0?'+'+v:typeof v==='string'?labelize(v):v);
-   stats.push(salvageStat(k==='torque'&&tire?.loss?'Torque (current / base)':statLabels[k]??labelize(k),display,meta,['stats.'+k],k==='torque'&&tire?.loss?'negative':valuePolarity('stats.'+k,v)));
+   if(/^balloon_\d+_ruptured$/.test(k)||['damage_dice_count','damage_die_sides','damage_bonus','minimum_weight','flat_tires','flat_tire_slots','flat_tire_torque_loss','action_name','action_description','action_energy_cost'].includes(k)||v==null||typeof v==='object')continue;
+   const display=k==='lift'&&balloon?.loss?balloon.lift+' / '+v:k==='torque'&&tire?.loss?Math.max(0,n(v)-tire.loss)+' / '+v:k.endsWith('_ft')?v+' ft.':(['attack_bonus','ac_bonus','vulnerability','leg_stability_bonus'].includes(k)&&v>=0?'+'+v:typeof v==='string'?labelize(v):v);
+   stats.push(salvageStat(k==='lift'&&balloon?.loss?'Lift (current / base)':k==='torque'&&tire?.loss?'Torque (current / base)':statLabels[k]??labelize(k),display,meta,['stats.'+k],(k==='torque'&&tire?.loss||k==='lift'&&balloon?.loss)?'negative':valuePolarity('stats.'+k,v)));
  }
  if(s.damage_dice_count!=null)stats.push(salvageStat('Damage',damageString(s),meta,['stats.damage_dice_count','stats.damage_die_sides','stats.damage_bonus'],valuePolarity('stats.damage',s.damage_dice_count)));
  const host=!previews&&item.state==='attached'?perItem(item.parent_component_id):null;
@@ -593,7 +608,7 @@ function renderDetail(){
  <header class="salvage-heading">${host?`<div class="modifier-back">${btn('← Back to component','back-to-component',host.id,'secondary small')}<span class="muted small">${esc(cName(host))} · Modifier ${n(item.modifier_slot)}</span></div>`:''}<h2>${esc(title)}</h2><div class="salvage-state">${esc(meta.location)} <span class="status-dash">–</span> ${conditionText(meta)}</div><div class="detail-label">${esc(cat[0]+' · '+subcategoryLabel(c)+(isModifier?' · Modifier':''))}</div></header>
  ${item.state==='salvaged'?'<p class="salvage-destroyed">This component has been permanently destroyed and can no longer be used or collected.</p>':`<div class="detail-info salvage-stats">${stats.join('')}</div>
  ${!blueprint&&!meta.building&&meta.inoperable?`<div class="notice error" role="status"><strong>Inoperable.</strong> ${!previews&&effectiveState(item)==='installed'?'Contributes only weight while mounted.':'Complete the required repairs before mounting or attaching this component.'}</div>`:meta.repairs.length?'<div class="notice error" role="status">Limited performance until the required repairs are complete.</div>':''}
- ${!previews&&effectiveState(item)==='installed'&&c.category==='movement'&&c.base_energy_cost!=null?'<p class="muted small">Movement uses the combined energy cost shown on the Overview.</p>':''}
+ ${!previews&&effectiveState(item)==='installed'&&c.category==='movement'&&c.base_energy_cost!=null?(balloon?'<p class="muted small">Vertical Movement costs 1 Energy per functional balloon component, unaffected by engine efficiency.</p>':'<p class="muted small">Movement uses the combined energy cost shown on the Overview.</p>'):''}
  ${!previews&&item.state==='installed'&&legDamageCheckText(item,S.items,S.projects)?'<p class="notice error">'+esc(legDamageCheckText(item,S.items,S.projects))+'</p>':''}
  ${typeof s.action_description==='string'&&s.action_description.trim()? `<section class="salvage-traits"><h3>Action</h3><article class="hulk-trait"><p><strong>⚡︎ ${esc(s.action_energy_cost??c.base_energy_cost??'—')}${!previews&&effectiveState(item)==='installed'?' ('+esc(energyCost(s.action_energy_cost??c.base_energy_cost,o.efficiency)??'—')+')':''} ${esc(s.action_name??c.name)}.</strong> ${esc(s.action_description)}</p></article></section>`:''}
  ${renderTraits(c,meta)}
@@ -601,6 +616,7 @@ function renderDetail(){
  ${isModifier?`<div class="modifier-compatibility"><strong>Compatible with:</strong> ${esc(modifierCompatibilityText(c))}${['storage','workshop'].includes(item.state)&&!previews?'<p class="muted small">Attach using an empty Modifier slot on a compatible component.</p>':''}</div>`:''}
  ${previews&&item.state==='unclaimed'?salvageBundleView(item):''}
  ${flatTireTracker(c,item,previews)}
+ ${balloon&&!previews&&item.state==='installed'?'<section class="tire-tracker"><h3>Balloon ruptures</h3>'+balloonCheckboxes(c)+'</section>':''}
  ${renderModifierSlots(item,c,previews)}
  ${!previews&&c.kind==='device'&&c.subcategory==='operator_station'&&['workshop','installed'].includes(item.state)?renderStationControls(item,c):''}
  ${c.description&&!c.description.startsWith('Prototype')?`<p class="muted salvage-description">${esc(c.description)}</p>`:''}
@@ -949,6 +965,17 @@ document.addEventListener('change',e=>{
        await refresh();
      }catch(err){input.checked=!enabled;await refresh().catch(()=>{});throw err}
      finally{document.querySelectorAll('[data-crew-permission]').forEach(x=>x.disabled=false)}
+   });return;
+ }
+ if(input.matches('[data-balloon-rupture]')){
+   const ruptured=input.checked;
+   if(S.busy||!canEngineer()){input.checked=!ruptured;return}
+   const id=input.dataset.balloonRupture,index=Number(input.dataset.balloonIndex);
+   document.querySelectorAll('[data-balloon-rupture]').forEach(x=>x.disabled=true);
+   perform(async()=>{
+     try{await rpc('set_balloon_rupture',{p_team:S.member.team_id,p_component:id,p_balloon:index,p_ruptured:ruptured});await refresh();if(dialog.open&&S.selected===id)renderDetail();const o=computeOverview(S.items,S.projects);if(ruptured&&o.fallRisk)toast('Insufficient Lift: if airborne, fall and take 1d6 per 10 ft. + Total Weight ('+o.weight+').'+(o.fallReduction===0.5?' Halve damage.':''),true);}
+     catch(err){input.checked=!ruptured;throw err}
+     finally{document.querySelectorAll('[data-balloon-rupture]').forEach(x=>x.disabled=!canEngineer())}
    });return;
  }
  if(input.matches('[data-flat-tire]')){

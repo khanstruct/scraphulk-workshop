@@ -35,6 +35,8 @@ export function effective(item,items,projectList,includeModifiers=true){
   else if(result.stats.efficiency!=null)result.stats.efficiency=Math.max(0,Number(result.stats.efficiency)||0);
   result.weight=Math.max(0,Number(result.weight)||0);result.hp=Math.max(0,Number(result.hp)||0);
   if(result.base_energy_cost!=null)result.base_energy_cost=Number(result.base_energy_cost)===0&&Number(item.energy_cost_override??d.base_energy_cost)===0?0:Math.max(1,Number(result.base_energy_cost)||1);
+  const balloon=balloonProfile(result);
+  if(balloon&&balloon.ruptured===balloon.count)result.is_functional=false;
   return result;
 }
 export function mountedComponents(items,projects){
@@ -71,6 +73,16 @@ export function flatTireRepairProjects(component){
     effects:[{op:'add',path:'stats.torque',value:tire.perTire}]
   }));
 }
+// Balloon envelopes are independent repair projects. A ruptured envelope
+// removes its share of the current (including upgrades) Lift.
+export function balloonProfile(component){
+  if(component?.category!=='movement'||component.subcategory!=='balloon'||component.kind!=='device')return null;
+  const s=component.stats??{},count=Math.max(1,Math.floor(Number(s.balloon_count)||1));
+  const rupturedSlots=Array.from({length:count},(_,i)=>i+1).filter(i=>s['balloon_'+i+'_ruptured']===true);
+  const ruptured=rupturedSlots.length,nominalLift=Math.max(0,Number(s.lift)||0);
+  const lift=component.is_functional===false?0:Math.max(0,Math.floor(nominalLift*(count-ruptured)/count));
+  return {count,ruptured,rupturedSlots,nominalLift,lift,loss:nominalLift-lift,perBalloon:nominalLift/count};
+}
 export function computeOverview(items,projects){
   const installed=mountedComponents(items,projects);
   const byId=new Map(installed.map(x=>[x.id,x]));
@@ -97,6 +109,17 @@ export function computeOverview(items,projects){
   const capacity=chassis?.stats.weight_capacity??null;
   const baseSpeed=movement.length?Math.min(...movement.map(x=>Number(x.stats.base_speed_ft)||0)):0;
   const valid=Boolean(chassis&&engine&&movement.length&&torque>=weight&&capacity!==null&&load<=capacity);
+  const mountedBalloons=physicalDevices.filter(c=>balloonProfile(c));
+  const workingBalloons=mountedBalloons.filter(c=>c.is_functional!==false&&balloonProfile(c).lift>0);
+  const lift=workingBalloons.reduce((sum,c)=>sum+balloonProfile(c).lift,0);
+  const maxLift=mountedBalloons.reduce((sum,c)=>sum+balloonProfile(c).nominalLift,0);
+  const verticalBaseSpeed=workingBalloons.length?Math.min(...workingBalloons.map(c=>Number(c.stats.vertical_speed_ft)||0)):0;
+  const adequateLift=workingBalloons.length>0&&lift>=weight;
+  const verticalValid=Boolean(chassis&&engine&&adequateLift&&capacity!==null&&load<=capacity);
+  const verticalSpeed=verticalValid?verticalBaseSpeed+Math.floor((lift-weight)/5)*5:0;
+  const verticalEnergy=workingBalloons.length||null;
+  const fallReduction=devices.some(c=>(c.special_features??[]).some(f=>f.key==='shock_absorption'))?0.5:1;
+  const fallRisk=mountedBalloons.length>0&&!adequateLift;
   const missing=[];
   if(!physicalDevices.some(x=>x.subcategory==='engine'))missing.push('Missing Engine');
   if(!physicalChassis)missing.push('Missing Chassis');
@@ -107,11 +130,12 @@ export function computeOverview(items,projects){
   if(movement.length&&movementBaseEnergy==null)warnings.push('Movement energy cost is not configured for all mounted locomotion components.');
   if(capacity!==null&&load>capacity)warnings.push('Chassis load exceeds capacity.');
   if(movement.length&&torque<weight)warnings.push('Insufficient Torque to move.');
+  if(mountedBalloons.length&&fallRisk)warnings.push('Insufficient Lift to stay airborne. If airborne, the scraphulk falls: 1d6 per 10 ft. fallen + Total Weight ('+weight+').'+(fallReduction===0.5?' Halve the resulting damage (Shock Absorption).':''));
   if(new Set(movement.map(x=>x.subcategory)).size>1)warnings.push('Mixed locomotion: using the lowest Base Speed for the prototype.');
   const hp=operational.reduce((s,x)=>s+x.hp,0);
   const ac=chassis?(Number(chassis.stats.base_ac)||0)+operational.reduce((s,x)=>s+(Number(x.stats.ac_bonus)||0),0):null;
   const sum=(key,sub)=>devices.filter(x=>Array.isArray(sub)?sub.includes(x.subcategory):x.subcategory===sub).reduce((s,x)=>s+(Number(x.stats[key])||0),0);
-  return {hp,ac,capacity,load,weight,torque,nominalTorque,tireLoss,speed:valid?baseSpeed+Math.floor((torque-weight)/5)*5:0,efficiency,movementBaseEnergy,movementEnergy,
+  return {hp,ac,capacity,load,weight,torque,nominalTorque,tireLoss,hasBalloons:mountedBalloons.length>0,lift,maxLift,verticalBaseSpeed,verticalSpeed,verticalEnergy,fallRisk,fallReduction,hasGroundLocomotion:physicalDevices.some(c=>c.category==='movement'&&['legs','wheels','treads'].includes(c.subcategory)),speed:valid?baseSpeed+Math.floor((torque-weight)/5)*5:0,efficiency,movementBaseEnergy,movementEnergy,
     battery:sum('energy_capacity',['energy_storage','battery']),capacitor:sum('protected_energy',['energy_storage','capacitor']),operators:sum('operator_capacity','operator_station'),missing,warnings};
 }
 export function energyCost(base,efficiency){return base==null?null:Number(base)===0?0:Math.max(1,base-efficiency)}
@@ -283,7 +307,7 @@ export function overviewTraits(items,projects){
 }
 // A positive cost is a burden; a positive capability is a benefit.
 const burdens=new Set(['weight','base_energy_cost','adjusted_energy_cost','stats.energy_cost','stats.transport_weight','stats.transport_weight_bonus','stats.vulnerability','stats.leg_damage_dc','stats.action_energy_cost']);
-const capabilities=new Set(['hp','stats.base_ac','stats.ac_bonus','stats.weight_capacity','stats.torque','stats.base_speed_ft','stats.range_ft','stats.reach_ft','stats.attack_bonus','stats.efficiency','stats.energy_capacity','stats.protected_energy','stats.operator_capacity','stats.damage_dice_count','stats.damage_die_sides','stats.damage_bonus','stats.damage','stats.leg_stability_bonus']);
+const capabilities=new Set(['hp','stats.base_ac','stats.ac_bonus','stats.weight_capacity','stats.torque','stats.base_speed_ft','stats.range_ft','stats.reach_ft','stats.attack_bonus','stats.efficiency','stats.energy_capacity','stats.protected_energy','stats.operator_capacity','stats.damage_dice_count','stats.damage_die_sides','stats.damage_bonus','stats.damage','stats.leg_stability_bonus','stats.lift','stats.vertical_speed_ft']);
 export function valuePolarity(path,value){
   if(typeof value!=='number'||!Number.isFinite(value)||value===0)return 'neutral';
   if(burdens.has(path))return value>0?'negative':'positive';
