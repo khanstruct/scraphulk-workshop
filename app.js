@@ -1,4 +1,4 @@
-import {categoryInfo,labelize,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,flatTireProfile,componentTraits,overviewTraits,missingWorkMaterials,resourceList,hitLocationTable,hitRange} from './model.js?v=hit-locations-exact-20261230';
+import {categoryInfo,labelize,subcategoryLabel,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,flatTireProfile,componentTraits,overviewTraits,missingWorkMaterials,resourceList,hitLocationTable,hitRange} from './model.js?v=taxonomy-20261231';
 
 const SUPABASE_URL='https://ldvphdtvuwemmnolnsjy.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY='sb_publishable_KX1j-PNq_AylKzphq_YCUQ_uzAHvJMR';
@@ -114,10 +114,12 @@ let resourceQueue=Promise.resolve();
 function effectiveState(c){return c.state==='attached'?perItem(c.parent_component_id)?.state??'attached':c.state}
 function statSummary(c){
  const s=c.stats;
+ if(c.kind==='modifier')return 'Transferable modifier';
  if(c.category==='movement')return `Torque ${Math.max(0,n(s.torque)-(flatTireProfile(c)?.loss??0))} · ${n(s.base_speed_ft)} ft. base`;
- if(c.category==='structure')return `Capacity ${s.weight_capacity??'—'} · AC ${s.base_ac??'—'}`;
+ if(c.category==='structure'&&c.subcategory==='chassis')return `Capacity ${s.weight_capacity??'—'} · AC ${s.base_ac??'—'}`;
  if(c.subcategory==='engine')return `Efficiency ${s.efficiency??'—'}`;
- if(c.subcategory==='battery')return `${s.energy_capacity??0} Energy capacity`;
+ if(c.category==='power'&&s.energy_capacity!=null)return `${s.energy_capacity} Energy capacity`;
+ if(c.category==='power'&&s.protected_energy!=null)return `${s.protected_energy} Protected energy`;
  if(c.subcategory==='operator_station')return `${s.operator_capacity??1} operator${s.operator_capacity===1?'':'s'}`;
  if(s.ac_bonus!=null)return `+${s.ac_bonus} AC`;
  if(s.damage_dice_count!=null)return `${damageString(s)} · ${s.range_ft??s.reach_ft??'—'} ft.`;
@@ -126,7 +128,7 @@ function statSummary(c){
 }
 function itemCard(item,hit=null){
  const c=effectiveItem(item),cat=categoryInfo[c.category]??['Component','◇'],image=c.image_url?getImage(c.image_url):null;
- const sub=labelize(c.subcategory),mod=c.kind==='modifier'?' · Modifier':'',count=S.items.filter(x=>x.parent_component_id===item.id).length,meta=cardPresentation(item,S.projects,S.items);
+ const sub=subcategoryLabel(c),mod=c.kind==='modifier'?' · Modifier':'',count=S.items.filter(x=>x.parent_component_id===item.id).length,meta=cardPresentation(item,S.projects,S.items);
  return `<button type="button" class="component-card category-${esc(c.category)}" data-action="open" data-id="${esc(item.id)}"><span class="thumb">${image?`<img src="${esc(image)}" alt="">`:esc(cat[1])}</span><span><span class="name">${hit?`<span class="hit-number" title="Hit location ${esc(hitRange(hit.first,hit.last))}${hit.vulnerability>0?' · +'+esc(hit.vulnerability)+' Vulnerability':''}">${esc(hitRange(hit.first,hit.last))}</span> `:''}${esc((meta.upgraded?'Upgraded ':'')+c.name)}</span><br><span class="kind">${esc(sub+mod)}${count?' · '+count+' attached':''}${item.state==='installed'&&c.subcategory==='operator_station'&&(item.operator_ids??[]).length?' · '+esc(item.operator_ids.map(stationOperatorName).join(', ')):''}</span><br><span class="meta">${esc(statSummary(c))} · <span class="condition ${meta.building?'building':meta.damaged?'damaged':'ready'}">${meta.condition}</span></span></span><span class="arrow" aria-hidden="true">›</span></button>`
 }
 function listCards(items,empty){return items.length?`<div class="component-grid">${items.map(item=>itemCard(item)).join('')}</div>`:`<div class="empty">${esc(empty)}</div>`}
@@ -146,7 +148,7 @@ function statBlockTraits(){
  // Include the effects of attached modifiers, and identify the host they affect.
  for(const c of mounted.filter(x=>x.kind==='modifier')){
     const host=mounted.find(x=>x.id===c.parent_component_id);
-    const effects=c.modifier_effects??[];
+    const effects=(c.modifier_effects??[]).filter(e=>!(e.op==='append'&&e.path==='special_features'));
     if(!host||!effects.length)continue;
     const polarities=new Set(effects.map(changePolarity));
     traits.push({name:c.name,description:effects.map(effectText).join(' · ')+' on '+host.name+'.',
@@ -275,6 +277,7 @@ function renderOverview(){
  const o=computeOverview(S.items,S.projects);
  const installed=sortItems(S.items.filter(c=>c.state==='installed'));
  const hasMounted=sub=>installed.some(c=>c.definition?.subcategory===sub&&c.definition?.kind!=='modifier');
+ const hasStorageStat=stat=>installed.some(item=>item.definition?.kind==='device'&&item.definition?.category==='power'&&effectiveItem(item).stats[stat]!=null);
  const loaded=o.capacity!==null&&o.load>o.capacity,underpowered=o.weight>o.torque;
  return `<div class="toolbar"><div><h1>Scraphulk Overview</h1></div>${btn('Open salvage card','scan','','secondary')}</div>
  <article class="hulk-statblock">
@@ -285,8 +288,8 @@ function renderOverview(){
  ${hulkSpec('Total Weight',o.weight,o.weight?'negative':'neutral')}
  ${hulkSpec('Torque',o.torque,underpowered?'negative':'positive',o.tireLoss?'−'+o.tireLoss+' from flat tires':'')}
  ${hulkSpec('Engine Efficiency',o.efficiency,o.efficiency?'positive':'neutral')}
- ${hasMounted('battery')?hulkSpec('Battery',o.battery+' E',o.battery?'positive':'neutral'):''}
- ${hasMounted('capacitor')?hulkSpec('Capacitor',o.capacitor+' E',o.capacitor?'positive':'neutral'):''}
+ ${hasStorageStat('energy_capacity')?hulkSpec('Battery',o.battery+' E',o.battery?'positive':'neutral'):''}
+ ${hasStorageStat('protected_energy')?hulkSpec('Capacitor',o.capacitor+' E',o.capacitor?'positive':'neutral'):''}
  ${hulkSpec('Operators',o.operators,o.operators?'positive':'neutral')}
  </dl>`:''}
  ${o.warnings.length?`<div class="warnings"><ul>${o.warnings.map(w=>'<li>'+esc(w)+'</li>').join('')}</ul></div>`:''}
@@ -296,7 +299,7 @@ function renderOverview(){
 }
 function renderInventory(){
  const inShop=S.tab==='workshop',base=S.items.filter(x=>x.state===S.tab),active=inShop?S.items.filter(x=>x.state==='building'):[],catOptions=Object.entries(categoryInfo).map(([k,[l]])=>`<option value="${k}" ${S.filter===k?'selected':''}>${l}</option>`).join('');
- const filtered=sortItems(base.filter(x=>(S.filter==='all'||x.definition?.category===S.filter)&&(!S.search||cName(x).toLowerCase().includes(S.search.toLowerCase())||String(x.definition?.subcategory??'').toLowerCase().includes(S.search.toLowerCase()))));
+ const filtered=sortItems(base.filter(x=>(S.filter==='all'||x.definition?.category===S.filter)&&(!S.search||cName(x).toLowerCase().includes(S.search.toLowerCase())||subcategoryLabel(x.definition??{}).toLowerCase().includes(S.search.toLowerCase()))));
  return `<div class="toolbar"><div><h1>${inShop?'Workshop':'Storage'}</h1><p class="muted">${base.length} component${base.length===1?'':'s'}${inShop?' · Repair, upgrade and install.':''}</p></div><div class="inventory-toolbar-actions">${inShop?btn('Build Component','build-catalogue','',''):''}${btn('Open salvage card','scan','','secondary')}</div></div>${resourceBar()}
  ${active.length?`<section class="active-construction"><div class="section-head"><h2>Under Construction</h2><span class="muted">${active.length} in progress</span></div>${listCards(sortItems(active),'')}</section>`:''}
  <div class="tools"><input id="search" aria-label="Search components" placeholder="Search components" value="${esc(S.search)}"><select id="filter" aria-label="Component category"><option value="all">All categories</option>${catOptions}</select></div><div id="inventory-list">${listCards(filtered,inShop?'Move a component here from Storage to begin work.':'No matching components in Storage.')}</div>`;
@@ -309,9 +312,9 @@ function renderCrew(){
  <section class="panel crew-panel"><p class="crew-guide"><strong>Pilot:</strong> Rename the Scraphulk. <strong>Engineer:</strong> Adjust resources and mark damage.</p><div class="crew-list">${rows||'<div class="empty">No registered crew yet.</div>'}</div></section>`;
 }
 function blueprintStats(b){
- const category=categoryInfo[b.category]?.[0]??labelize(b.category),summary=statSummary({...b,kind:'device',stats:b.stats??{}});
+ const category=categoryInfo[b.category]?.[0]??labelize(b.category),summary=statSummary({...b,kind:b.kind??'device',stats:b.stats??{}});
  const basic='Weight '+n(b.weight)+' · +'+n(b.hp)+' HP';
- return [category,labelize(b.subcategory),summary===n(b.weight)+' Wt · '+n(b.hp)+' HP'?basic:summary+' · '+basic].filter(Boolean);
+ return [category,subcategoryLabel(b)+(b.kind==='modifier'?' · Modifier':''),summary===n(b.weight)+' Wt · '+n(b.hp)+' HP'?basic:summary+' · '+basic].filter(Boolean);
 }
 function blueprintCosts(b){return `<div class="costs blueprint-costs"><span class="cost-label">Per attempt</span><span>Scrap ${n(b.scrap_cost)}</span><span>Oil ${n(b.oil_cost)}</span><span>Crystals ${n(b.crystal_cost)}</span><span>DC ${n(b.dc)}</span></div>`}
 function renderBuildCatalogue(){
@@ -337,7 +340,7 @@ function filteredBlueprints(){
 }
 function renderBlueprintManager(){
  const designs=filteredBlueprints();
- const rows=designs.map(b=>`<article class="crew-row blueprint-manager-row"><div class="crew-person"><strong>${esc(b.name)}</strong><span class="muted small">${esc((categoryInfo[b.category]?.[0]??labelize(b.category))+' · '+labelize(b.subcategory))}</span><span class="crew-role">${b.active_component_id?'In progress · '+n(b.progress)+'/'+n(b.required_progress):b.enabled?'Available':'Locked'}${b.active_component_id&&!b.enabled?' · No new copies':''}</span></div><div class="blueprint-manager-actions">${btn('View','view-blueprint',b.id,'secondary small','aria-label="'+esc('View '+b.name)+'"')}<label class="crew-toggle"><span>Available</span><input type="checkbox" role="switch" data-blueprint-toggle="${esc(b.id)}" aria-label="${esc(b.name+' blueprint availability')}"${b.enabled?' checked':''}></label></div></article>`).join('');
+ const rows=designs.map(b=>`<article class="crew-row blueprint-manager-row"><div class="crew-person"><strong>${esc(b.name)}</strong><span class="muted small">${esc((categoryInfo[b.category]?.[0]??labelize(b.category))+' · '+subcategoryLabel(b)+(b.kind==='modifier'?' · Modifier':''))}</span><span class="crew-role">${b.active_component_id?'In progress · '+n(b.progress)+'/'+n(b.required_progress):b.enabled?'Available':'Locked'}${b.active_component_id&&!b.enabled?' · No new copies':''}</span></div><div class="blueprint-manager-actions">${btn('View','view-blueprint',b.id,'secondary small','aria-label="'+esc('View '+b.name)+'"')}<label class="crew-toggle"><span>Available</span><input type="checkbox" role="switch" data-blueprint-toggle="${esc(b.id)}" aria-label="${esc(b.name+' blueprint availability')}"${b.enabled?' checked':''}></label></div></article>`).join('');
  return `<div class="toolbar"><div><h1>Blueprints</h1></div>${btn('Refresh','refresh-crew','','secondary')}</div><section class="panel crew-panel"><p class="crew-guide">Enable designs the crew can construct. Disabling a design blocks new copies, but does not cancel any work underway.</p><div class="blueprint-filter"><label for="blueprint-filter">Filter & sort</label><select id="blueprint-filter">${blueprintFilterOptions().map(([key,label])=>`<option value="${esc(key)}"${S.blueprintFilter===key?' selected':''}>${esc(label)}</option>`).join('')}</select></div><div class="crew-list">${rows||`<div class="empty">${S.blueprints.length?'No blueprints in this category.':'No blueprints have been defined.'}</div>`}</div></section>`;
 }
 function renderDM(){
@@ -422,6 +425,7 @@ function renderTraits(c,meta){
  const active=current.map(f=>traitCard(f,removals.filter(({e})=>e.value===f.key).map(({p})=>'Can be removed: '+p.name)));
  // A modifier applies these effects to its compatible host, not to itself.
  const mods=(c.modifier_effects??[]).map(e=>{
+   if(e.op==='append'&&e.path==='special_features')return traitCard(traitInfo(e.value));
    const path=String(e.path??'');
    const polarity=changePolarity(e);
    return traitCard({name:labelize(path.replace(/^stats\./,'').replace(/_ft$/,''))+' Modifier',description:effectText(e)+' when attached to a compatible component.',polarity});
@@ -464,9 +468,10 @@ function salvagePanel(item){
 function modifierSlotCount(c){return c.kind==='device'?Math.max(0,Math.min(2,Math.floor(n(c.modifier_slots)))):0}
 function modifierCompatibilityText(c){
  const rules=c.compatibility??{},categories=(rules.categories??[]).map(x=>categoryInfo[x]?.[0]??labelize(x)),subcategories=(rules.subcategories??[]).map(labelize);
- return [...categories,...subcategories].join(' or ')||'Any compatible device';
+ const base=[...categories,...subcategories].join(' or ')||'Any device',restrict=[...(rules.tags??[]).map(labelize),...(rules.magical==null?[]:[rules.magical?'Magical only':'Non-magical only'])];
+ return [base,...restrict].join(' · ');
 }
-function modifierEffectsText(c){return c.slug==='station-coupler'?'1 shared control link':(c.modifier_effects??[]).map(effectText).join(' · ')}
+function modifierEffectsText(c){return c.slug==='station-coupler'?'1 shared control link':c.slug==='ejector-seat'?'Half-movement exit · 20 ft. landing':(c.modifier_effects??[]).map(effectText).join(' · ')}
 function slotOccupant(hostId,slot){return S.items.find(x=>x.state==='attached'&&x.parent_component_id===hostId&&Number(x.modifier_slot)===slot)}
 function canChooseModifier(host){return !!host&&['storage','workshop','installed'].includes(host.state)&&modifierSlotCount(effectiveItem(host))>0}
 function availableModifiers(host){
@@ -541,7 +546,7 @@ function renderDetail(){
  dc.innerHTML=`<div class="salvage-card category-${esc(c.category)}"><div class="salvage-close-wrap"><button class="close salvage-close" data-action="close" aria-label="Close">×</button></div>
  <div class="salvage-hero">${image?`<img src="${esc(image)}" alt="${esc(c.name)}">`:`<div class="salvage-art-pending"><span aria-hidden="true">${esc(cat[1])}</span><small>Artwork pending</small></div>`}</div>
  <div class="detail-body salvage-body">
- <header class="salvage-heading">${host?`<div class="modifier-back">${btn('← Back to component','back-to-component',host.id,'secondary small')}<span class="muted small">${esc(cName(host))} · Modifier ${n(item.modifier_slot)}</span></div>`:''}<h2>${esc(title)}</h2><div class="salvage-state">${esc(meta.location)} <span class="status-dash">–</span> <strong class="condition ${meta.building?'building':meta.damaged?'damaged':'ready'}">${meta.condition}</strong></div><div class="detail-label">${esc(cat[0]+' · '+labelize(c.subcategory)+(isModifier?' · Modifier':''))}</div></header>
+ <header class="salvage-heading">${host?`<div class="modifier-back">${btn('← Back to component','back-to-component',host.id,'secondary small')}<span class="muted small">${esc(cName(host))} · Modifier ${n(item.modifier_slot)}</span></div>`:''}<h2>${esc(title)}</h2><div class="salvage-state">${esc(meta.location)} <span class="status-dash">–</span> <strong class="condition ${meta.building?'building':meta.damaged?'damaged':'ready'}">${meta.condition}</strong></div><div class="detail-label">${esc(cat[0]+' · '+subcategoryLabel(c)+(isModifier?' · Modifier':''))}</div></header>
  ${item.state==='salvaged'?'<p class="salvage-destroyed">This component has been permanently destroyed and can no longer be used or collected.</p>':`<div class="detail-info salvage-stats">${stats.join('')}</div>
  ${!blueprint&&!meta.building&&!item.is_functional?'<div class="notice error" role="status"><strong>Inoperable.</strong> Complete the required repairs before mounting or attaching this component.</div>':meta.repairs.length?'<div class="notice error" role="status">Limited performance until the required repairs are complete.</div>':''}
  ${!previews&&effectiveState(item)==='installed'&&c.category==='movement'&&c.base_energy_cost!=null?'<p class="muted small">Movement uses the combined energy cost shown on the Overview.</p>':''}
@@ -550,7 +555,7 @@ function renderDetail(){
  ${previews&&item.state==='unclaimed'?salvageBundleView(item):''}
  ${flatTireTracker(c,item,previews)}
  ${renderModifierSlots(item,c,previews)}
- ${!previews&&c.subcategory==='operator_station'&&['workshop','installed'].includes(item.state)?renderStationControls(item,c):''}
+ ${!previews&&c.kind==='device'&&c.subcategory==='operator_station'&&['workshop','installed'].includes(item.state)?renderStationControls(item,c):''}
  ${c.description&&!c.description.startsWith('Prototype')?`<p class="muted salvage-description">${esc(c.description)}</p>`:''}
  ${blueprint?`<div><h3>Construction</h3>${workProjects.filter(p=>p.action_type==='fabricate').map(p=>projectCard(p,false)).join('')}</div>${workProjects.some(p=>p.action_type==='upgrade')?`<div><h3>Available upgrades</h3>${workProjects.filter(p=>p.action_type==='upgrade').map(p=>projectCard(p,false)).join('')}</div>`:''}`:workProjects.length?`<div><h3>${item.state==='building'?'Construction':'Repairs & upgrades'}</h3>${workProjects.map(p=>projectCard(p,!previews&&['workshop','building'].includes(item.state))).join('')}</div>`:''}
  ${['workshop','building'].includes(item.state)&&workProjects.some(p=>['available','in_progress'].includes(p.status))?'<p class="footer-note">Roll your construction check at the table, then select its result. Each attempt spends the listed materials (Failure spends half of each, rounded down).</p>':''}

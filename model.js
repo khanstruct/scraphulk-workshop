@@ -1,5 +1,6 @@
-export const categoryInfo={structure:['Structure','▣'],movement:['Locomotion','◈'],melee:['Melee','⚔'],ranged:['Ranged','◎'],armor:['Armor','⛨'],power:['Power','ϟ'],utility:['Utility','⚒']};
+export const categoryInfo={structure:['Structure','▣'],movement:['Locomotion','◈'],melee:['Melee','⚔'],ranged:['Ranged','◎'],defense:['Defense','⛨'],power:['Power','ϟ'],utility:['Utility','⚒']};
 export const labelize = value => String(value??'').replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase());
+export const subcategoryLabel = c => (c.magical?'Magical ':'')+labelize(c.subcategory);
 const clone = v => JSON.parse(JSON.stringify(v));
 export function applyEffect(target,e){
   const segments=String(e.path??'').split('.');
@@ -53,7 +54,8 @@ export function computeOverview(items,projects){
   const devices=installed.filter(x=>x.kind!=='modifier');
   const chassis=devices.find(x=>x.category==='structure'&&x.subcategory==='chassis');
   const engine=devices.find(x=>x.category==='power'&&x.subcategory==='engine');
-  const movement=devices.filter(x=>x.category==='movement');
+  const locomotion=devices.filter(x=>x.category==='movement');
+  const movement=locomotion.filter(x=>['legs','wheels','treads'].includes(x.subcategory));
   const couplerWeight=Math.floor(installed.filter(x=>x.slug==='station-coupler').reduce((sum,x)=>sum+x.weight,0));
   const otherParts=installed.filter(x=>x.slug!=='station-coupler');
   const load=otherParts.reduce((sum,x)=>sum+((x.id===chassis?.id||x.category==='movement'||(x.kind==='modifier'&&byId.get(x.parent_component_id)?.category==='movement'))?0:x.weight),couplerWeight);
@@ -73,7 +75,7 @@ export function computeOverview(items,projects){
   if(!engine)missing.push('Missing Engine');
   if(!chassis)missing.push('Missing Chassis');
   if(!devices.some(x=>x.subcategory==='operator_station'))missing.push('Missing Operator Station');
-  if(!movement.length)missing.push('Missing Locomotion');
+  if(!locomotion.length)missing.push('Missing Locomotion');
   if(!devices.some(x=>['melee','ranged'].includes(x.category)))missing.push('Missing Weapon');
   const warnings=[];
   if(movement.length&&movementBaseEnergy==null)warnings.push('Movement energy cost is not configured for all mounted locomotion components.');
@@ -82,15 +84,17 @@ export function computeOverview(items,projects){
   if(new Set(movement.map(x=>x.subcategory)).size>1)warnings.push('Mixed locomotion: using the lowest Base Speed for the prototype.');
   const hp=installed.reduce((s,x)=>s+x.hp,0);
   const ac=chassis?(Number(chassis.stats.base_ac)||0)+installed.reduce((s,x)=>s+(Number(x.stats.ac_bonus)||0),0):null;
-  const sum=(key,sub)=>devices.filter(x=>x.subcategory===sub).reduce((s,x)=>s+(Number(x.stats[key])||0),0);
+  const sum=(key,sub)=>devices.filter(x=>Array.isArray(sub)?sub.includes(x.subcategory):x.subcategory===sub).reduce((s,x)=>s+(Number(x.stats[key])||0),0);
   return {hp,ac,capacity,load,weight,torque,nominalTorque,tireLoss,speed:valid?baseSpeed+Math.floor((torque-weight)/5)*5:0,efficiency,movementBaseEnergy,movementEnergy,
-    battery:sum('energy_capacity','battery'),capacitor:sum('protected_energy','capacitor'),operators:sum('operator_capacity','operator_station'),missing,warnings};
+    battery:sum('energy_capacity',['energy_storage','battery']),capacitor:sum('protected_energy',['energy_storage','capacitor']),operators:sum('operator_capacity','operator_station'),missing,warnings};
 }
 export function energyCost(base,efficiency){return base==null?null:Number(base)===0?0:Math.max(1,base-efficiency)}
 export function compatibility(mod,device){
   if(mod.kind!=='modifier'||device.kind==='modifier')return false;
   const c=mod.compatibility??{};
-  return !Object.keys(c).length||c.categories?.includes(device.category)||c.subcategories?.includes(device.subcategory);
+  const cats=c.categories??[],subs=c.subcategories??[],tags=c.tags??[];
+  const base=(!cats.length&&!subs.length)||cats.includes(device.category)||subs.includes(device.subcategory);
+  return base&&tags.every(tag=>(device.tags??[]).includes(tag))&&(c.magical==null||Boolean(device.magical)===c.magical);
 }
 // Presentation is derived from the same construction records that change stats.
 // Repairs never count as upgrades, and a negative trait does not imply damage.
