@@ -1,0 +1,2 @@
+-- Fragile may be removed by Reinforced Zephyrglass; Exposed remains.
+update public.component_definitions set special_features=special_features || '[{"key":"exposed","description":"The undercarriage-mounted glass chamber is exposed to incoming attacks."}]'::jsonb where slug='zephyrglass-treads' and not exists (select 1 from jsonb_array_elements(special_features) f where f->>'key'='exposed') returning name,special_features;
