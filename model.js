@@ -137,8 +137,11 @@ export function hitLocationTable(components){
  const total=weighted.reduce((sum,c)=>sum+c.weight,0);
  if(!total)return null;
  const dice=[4,6,8,10,12,20];
- let count=1,sides=dice.find(s=>s>=total);
- while(sides==null){count++;sides=dice.find(s=>s**count>=total)}
+ // Prefer a single roll and the smallest die that divides the pool evenly.
+ // If no die at that dice count avoids a reroll, use the smallest sufficient die.
+ let count=1,candidates=dice.filter(s=>s>=total);
+ while(!candidates.length){count++;candidates=dice.filter(s=>s**count>=total)}
+ const sides=candidates.find(s=>s**count%total===0)??candidates[0];
  const outcomes=sides**count;
  const scale=Math.floor(outcomes/total);
  let next=1;
