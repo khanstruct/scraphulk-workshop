@@ -1,0 +1,2 @@
+-- Fall damage protection does not stack between Springheel pairs.
+update public.component_definitions set special_features=special_features || '[{"key":"shock_absorption","name":"Shock Absorption","polarity":"positive","description":"The scraphulk takes half damage from falling. This benefit does not stack with additional pairs of Springheel Legs."}]'::jsonb where slug='springheel-legs' and not exists (select 1 from jsonb_array_elements(special_features) f where f->>'key'='shock_absorption') returning name,special_features;
