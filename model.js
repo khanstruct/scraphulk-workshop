@@ -83,6 +83,16 @@ export function balloonProfile(component){
   const lift=component.is_functional===false?0:Math.max(0,Math.floor(nominalLift*(count-ruptured)/count));
   return {count,ruptured,rupturedSlots,nominalLift,lift,loss:nominalLift-lift,perBalloon:nominalLift/count};
 }
+export function configurationOptions(c){
+  if(c?.kind!=='device'||c.category!=='movement')return [];
+  if(c.subcategory==='propellers')return [{value:'rear',label:'Rear-Mounted',description:'Horizontal movement while airborne.'},{value:'top',label:'Top-Mounted',description:'Powered Lift; must activate each round.'}];
+  if(c.subcategory==='combustion')return [{value:'rear',label:'Rear-Mounted',description:'Horizontal thrust on ground or in air.'},{value:'bottom',label:'Bottom-Mounted',description:'Powered leap while grounded.'}];
+  return [];
+}
+export function mountConfiguration(c){
+  const options=configurationOptions(c);
+  return options.find(x=>x.value===c?.stats?.mount_configuration)??options[0]??null;
+}
 export function computeOverview(items,projects){
   const installed=mountedComponents(items,projects);
   const byId=new Map(installed.map(x=>[x.id,x]));
@@ -111,19 +121,27 @@ export function computeOverview(items,projects){
   const valid=Boolean(chassis&&engine&&movement.length&&torque>=weight&&capacity!==null&&load<=capacity);
   const mountedBalloons=physicalDevices.filter(c=>balloonProfile(c));
   const workingBalloons=mountedBalloons.filter(c=>c.is_functional!==false&&balloonProfile(c).lift>0);
-  const lift=workingBalloons.reduce((sum,c)=>sum+balloonProfile(c).lift,0);
-  const maxLift=mountedBalloons.reduce((sum,c)=>sum+balloonProfile(c).nominalLift,0);
-  const verticalBaseSpeed=workingBalloons.length?Math.min(...workingBalloons.map(c=>Number(c.stats.vertical_speed_ft)||0)):0;
-  const adequateLift=workingBalloons.length>0&&lift>=weight;
+  const mountedPropellers=physicalDevices.filter(c=>c.category==='movement'&&c.subcategory==='propellers');
+  const mountedRotors=mountedPropellers.filter(c=>mountConfiguration(c)?.value==='top');
+  const workingRotors=mountedRotors.filter(c=>c.is_functional!==false&&Number(c.stats.propulsion_speed_ft)>0);
+  const workingPropellers=mountedPropellers.filter(c=>mountConfiguration(c)?.value==='rear'&&c.is_functional!==false&&Number(c.stats.propulsion_speed_ft)>0);
+  const passiveLift=workingBalloons.reduce((sum,c)=>sum+balloonProfile(c).lift,0);
+  const poweredLift=workingRotors.reduce((sum,c)=>sum+Math.max(0,Number(c.stats.propulsion_speed_ft)||0),0);
+  const lift=passiveLift+poweredLift;
+  const maxLift=mountedBalloons.reduce((sum,c)=>sum+balloonProfile(c).nominalLift,0)+mountedRotors.reduce((sum,c)=>sum+Math.max(0,Number(c.stats.propulsion_speed_ft)||0),0);
+  const hasLiftSystems=mountedBalloons.length+mountedRotors.length>0;
+  const liftSources=[...workingBalloons.map(c=>Number(c.stats.vertical_speed_ft)||0),...workingRotors.map(()=>5)];
+  const verticalBaseSpeed=liftSources.length?Math.min(...liftSources):0;
+  const adequateLift=liftSources.length>0&&lift>=weight;
   const verticalValid=Boolean(chassis&&engine&&adequateLift&&capacity!==null&&load<=capacity);
   const verticalSpeed=verticalValid?verticalBaseSpeed+Math.floor((lift-weight)/5)*5:0;
-  const verticalEnergy=workingBalloons.length||null;
-  const mountedPropellers=physicalDevices.filter(c=>c.category==='movement'&&c.subcategory==='propellers');
-  const workingPropellers=mountedPropellers.filter(c=>c.is_functional!==false&&Number(c.stats.propulsion_speed_ft)>0);
+  const rotorEnergy=workingRotors.reduce((sum,c)=>sum+(energyCost(c.base_energy_cost,efficiency)??0),0);
+  const verticalEnergy=liftSources.length?workingBalloons.length+rotorEnergy:null;
+  const rotorRequired=poweredLift>0&&passiveLift<weight;
   const flyingSpeed=verticalValid?workingPropellers.reduce((sum,c)=>sum+Math.max(0,Number(c.stats.propulsion_speed_ft)||0),0):0;
   const flyingEnergy=flyingSpeed?workingPropellers.reduce((sum,c)=>sum+(energyCost(c.base_energy_cost,efficiency)??0),0):null;
   const fallReduction=devices.some(c=>(c.special_features??[]).some(f=>f.key==='shock_absorption'))?0.5:1;
-  const fallRisk=mountedBalloons.length>0&&!adequateLift;
+  const fallRisk=hasLiftSystems&&!adequateLift;
   const missing=[];
   if(!physicalDevices.some(x=>x.subcategory==='engine'))missing.push('Missing Engine');
   if(!physicalChassis)missing.push('Missing Chassis');
@@ -134,12 +152,13 @@ export function computeOverview(items,projects){
   if(movement.length&&movementBaseEnergy==null)warnings.push('Movement energy cost is not configured for all mounted locomotion components.');
   if(capacity!==null&&load>capacity)warnings.push('Chassis load exceeds capacity.');
   if(movement.length&&torque<weight)warnings.push('Insufficient Torque to move.');
-  if(mountedBalloons.length&&fallRisk)warnings.push('Insufficient Lift to stay airborne. If airborne, the scraphulk falls: 1d6 per 10 ft. fallen + Total Weight ('+weight+').'+(fallReduction===0.5?' Halve the resulting damage (Shock Absorption).':''));
+  if(hasLiftSystems&&fallRisk)warnings.push('Insufficient Lift to stay airborne. If airborne, the scraphulk falls: 1d6 per 10 ft. fallen + Total Weight ('+weight+').'+(fallReduction===0.5?' Halve the resulting damage (Shock Absorption).':''));
+  if(rotorRequired&&adequateLift)warnings.push('Powered Lift required: activate enough top-mounted propellers each round to keep active Lift equal to or above Total Weight. Otherwise the scraphulk falls.');
   if(new Set(movement.map(x=>x.subcategory)).size>1)warnings.push('Mixed locomotion: using the lowest Base Speed for the prototype.');
   const hp=operational.reduce((s,x)=>s+x.hp,0);
   const ac=chassis?(Number(chassis.stats.base_ac)||0)+operational.reduce((s,x)=>s+(Number(x.stats.ac_bonus)||0),0):null;
   const sum=(key,sub)=>devices.filter(x=>Array.isArray(sub)?sub.includes(x.subcategory):x.subcategory===sub).reduce((s,x)=>s+(Number(x.stats[key])||0),0);
-  return {hp,ac,capacity,load,weight,torque,nominalTorque,tireLoss,hasBalloons:mountedBalloons.length>0,hasPropellers:mountedPropellers.length>0,canFly:verticalValid,flyingSpeed,flyingEnergy,lift,maxLift,verticalBaseSpeed,verticalSpeed,verticalEnergy,fallRisk,fallReduction,hasGroundLocomotion:physicalDevices.some(c=>c.category==='movement'&&['legs','wheels','treads'].includes(c.subcategory)),speed:valid?baseSpeed+Math.floor((torque-weight)/5)*5:0,efficiency,movementBaseEnergy,movementEnergy,
+  return {hp,ac,capacity,load,weight,torque,nominalTorque,tireLoss,hasBalloons:mountedBalloons.length>0,hasRotors:mountedRotors.length>0,hasLiftSystems,hasPropellers:mountedPropellers.some(c=>mountConfiguration(c)?.value==='rear'),canFly:verticalValid,canGroundMove:valid,flyingSpeed,flyingEnergy,lift,maxLift,passiveLift,poweredLift,rotorEnergy,rotorRequired,verticalBaseSpeed,verticalSpeed,verticalEnergy,fallRisk,fallReduction,hasGroundLocomotion:physicalDevices.some(c=>c.category==='movement'&&['legs','wheels','treads'].includes(c.subcategory)),speed:valid?baseSpeed+Math.floor((torque-weight)/5)*5:0,efficiency,movementBaseEnergy,movementEnergy,
     battery:sum('energy_capacity',['energy_storage','battery']),capacitor:sum('protected_energy',['energy_storage','capacitor']),operators:sum('operator_capacity','operator_station'),missing,warnings};
 }
 export function energyCost(base,efficiency){return base==null?null:Number(base)===0?0:Math.max(1,base-efficiency)}
