@@ -179,18 +179,43 @@ export function energyCost(base,efficiency){return base==null?null:Number(base)=
 // The attachment link may be a direct arm parent, or a separate installed
 // weapon linked to an arm by instance ID. A disabled/missing arm is not a ram.
 export function isManipulator(c){return c?.kind==='device'&&c.category==='utility'&&['manipulation','manipulator','arm','arms'].includes(c.subcategory)}
-export function meleeArmId(c){return c?.category==='melee'?(c.stats?.arm_component_id??(c.state==='attached'?c.parent_component_id:null)):null}
+export function isWeapon(c){return c?.kind==='device'&&['melee','ranged'].includes(c.category)}
+export function weaponArmId(c){return isWeapon(c)?(c.stats?.arm_component_id??(c.state==='attached'?c.parent_component_id:null)):null}
 // An inoperable weapon still physically occupies its arm until removed.
-export function availableMeleeArms(items,projects){
+// Both kinds of weapon share the same single attachment.
+export function availableWeaponArms(items,projects){
   const mounted=mountedComponents(items,projects);
-  const occupied=new Set(mounted.filter(c=>c.kind==='device'&&c.category==='melee').map(meleeArmId).filter(Boolean));
+  const occupied=new Set(mounted.filter(isWeapon).map(weaponArmId).filter(Boolean));
   return mounted.filter(c=>c.state==='installed'&&isManipulator(c)&&c.is_functional!==false&&!occupied.has(c.id));
 }
+function workingWeaponArm(c,mounted){
+  const id=weaponArmId(c);
+  return id?mounted.find(x=>x.id===id&&isManipulator(x)&&x.is_functional!==false):null;
+}
+export function weaponMountOperational(c,mounted){
+  return !weaponArmId(c)||Boolean(workingWeaponArm(c,mounted));
+}
+export function rangedMountBonus(c,mounted){
+  return c?.category==='ranged'&&c.stats?.attack_bonus!=null&&Number.isFinite(Number(c.stats.attack_bonus))&&workingWeaponArm(c,mounted)?2:0;
+}
+export function weaponAttackBonus(c,mounted){
+  if(c?.stats?.attack_bonus==null||!Number.isFinite(Number(c.stats.attack_bonus)))return null;
+  return Number(c.stats.attack_bonus)+rangedMountBonus(c,mounted);
+}
+export function rangedAttackPower(c,mounted,efficiency){
+  const weaponBase=c.stats?.action_energy_cost??c.base_energy_cost??null;
+  const armId=weaponArmId(c),arm=armId?mounted.find(x=>x.id===armId&&isManipulator(x)):null;
+  const armBase=armId?(arm?.base_energy_cost??null):0;
+  // Arm-mounted aiming replaces part of the weapon's own mechanism.
+  const weaponCost=weaponBase==null?null:armId?Math.ceil(Number(weaponBase)/2):Number(weaponBase);
+  const base=weaponCost==null||armBase==null?null:weaponCost+Number(armBase);
+  return {base,cost:energyCost(base,efficiency),weaponBase,weaponCost,armBase,available:!armId||Boolean(arm&&arm.is_functional!==false)};
+}
 export function meleeAttackPower(c,mounted,efficiency){
-  const armId=meleeArmId(c);
+  const armId=weaponArmId(c);
   if(!armId)return {available:true,cost:0,charge:true};
-  const arm=mounted.find(x=>x.id===armId&&isManipulator(x));
-  if(!arm||arm.is_functional===false)return {available:false,cost:null,charge:false};
+  const arm=workingWeaponArm(c,mounted);
+  if(!arm)return {available:false,cost:null,charge:false};
   return {available:true,cost:energyCost(arm.base_energy_cost,efficiency),charge:false};
 }
 

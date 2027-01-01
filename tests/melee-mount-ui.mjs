@@ -55,7 +55,7 @@ secondArm.definition.name=arm.definition.name;
 S.items.push(occupied,damaged,uninstalled,other,secondArm);
 lance.state='workshop';S.selected=lance.id;S.tab='workshop';
 renderDetail();
-assert.match(detail.innerHTML,/id="melee-install-form"/);
+assert.match(detail.innerHTML,/id="weapon-install-form"/);
 assert.match(detail.innerHTML,/value="chassis">Chassis — requires a 10 ft\. charge/);
 assert.match(detail.innerHTML,/value="Basic Hinged Arm">Basic Hinged Arm #1 — ⚡ 3 Energy/);
 assert.match(detail.innerHTML,/value="second-arm">Basic Hinged Arm #2 — ⚡ 1 Energy/);

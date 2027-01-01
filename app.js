@@ -1,4 +1,4 @@
-import {categoryInfo,labelize,subcategoryLabel,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,operationalMountedComponents,flatTireProfile,flatTireRepairProjects,componentTraits,overviewTraits,missingWorkMaterials,resourceList,hitLocationTable,hitRange,visibleRepairProjects,legDamageCheckText,balloonProfile,configurationOptions,mountConfiguration,isManipulator,meleeArmId,meleeAttackPower,availableMeleeArms} from './model.js?v=mixed-damage-20270101';
+import {categoryInfo,labelize,subcategoryLabel,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,operationalMountedComponents,flatTireProfile,flatTireRepairProjects,componentTraits,overviewTraits,missingWorkMaterials,resourceList,hitLocationTable,hitRange,visibleRepairProjects,legDamageCheckText,balloonProfile,configurationOptions,mountConfiguration,isManipulator,isWeapon,weaponArmId,meleeAttackPower,availableWeaponArms,weaponMountOperational,rangedMountBonus,weaponAttackBonus,rangedAttackPower} from './model.js?v=ranged-mounts-20270101';
 
 const SUPABASE_URL='https://ldvphdtvuwemmnolnsjy.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY='sb_publishable_KX1j-PNq_AylKzphq_YCUQ_uzAHvJMR';
@@ -141,7 +141,7 @@ function attachedDamage(item){
  return S.items.filter(x=>x.state==='attached'&&x.parent_component_id===item.id).flatMap(x=>cardPresentation(x,S.projects,S.items).damageNames.map(name=>cName(x)+': '+name));
 }
 function weaponOnArm(armId){
- return S.items.find(item=>item.state==='installed'&&item.definition?.kind==='device'&&item.definition?.category==='melee'&&meleeArmId(effectiveItem(item))===armId);
+ return S.items.find(item=>item.state==='installed'&&isWeapon(item.definition)&&weaponArmId(effectiveItem(item))===armId);
 }
 function armMountName(id){
  const arm=perItem(id);
@@ -149,18 +149,23 @@ function armMountName(id){
  const name=cName(arm),same=S.items.filter(x=>x.state==='installed'&&isManipulator(effectiveItem(x))&&cName(x)===name);
  return name+(same.length>1?' #'+(same.findIndex(x=>x.id===id)+1):'');
 }
-function meleeMountName(c){
- const id=meleeArmId(c);
+function weaponMountName(c){
+ const id=weaponArmId(c);
  return id?armMountName(id):'Chassis';
 }
-function renderMeleeInstall(item,c,o){
- const arms=availableMeleeArms(S.items,S.projects);
- const disabled=c.is_functional===false?' disabled':'';
- return `<form id="melee-install-form" class="form" data-component="${esc(item.id)}" style="width:100%"><label>Mounting location<select name="mount" required${disabled}><option value="">Choose where to mount this weapon</option><option value="chassis">Chassis — requires a 10 ft. charge</option>${arms.map(a=>`<option value="${esc(a.id)}">${esc(armMountName(a.id)+' — ⚡ '+(energyCost(a.base_energy_cost,o.efficiency)??'—')+' Energy')}</option>`).join('')}</select></label><button type="submit" class="btn full"${disabled}>Install on Scraphulk</button></form>`;
+function renderWeaponInstall(item,c,o){
+ const arms=availableWeaponArms(S.items,S.projects);
+ const disabled=c.is_functional===false?' disabled':'',melee=c.category==='melee';
+ const hasAttack=c.stats.attack_bonus!=null&&Number.isFinite(Number(c.stats.attack_bonus));
+ const chassisLabel=melee?'Chassis — requires a 10 ft. charge':'Chassis — ⚡ '+(rangedAttackPower({...c,stats:{...c.stats,arm_component_id:null}},[],o.efficiency).cost??'—')+' Energy';
+ return `<form id="weapon-install-form" class="form" data-component="${esc(item.id)}" style="width:100%"><label>Mounting location<select name="mount" required${disabled}><option value="">Choose where to mount this weapon</option><option value="chassis">${esc(chassisLabel)}</option>${arms.map(a=>{
+   const cost=melee?energyCost(a.base_energy_cost,o.efficiency):rangedAttackPower({...c,stats:{...c.stats,arm_component_id:a.id}},[a],o.efficiency).cost;
+   return `<option value="${esc(a.id)}">${esc(armMountName(a.id)+' — ⚡ '+(cost??'—')+' Energy'+(!melee&&hasAttack?' · +2 to hit':''))}</option>`;
+ }).join('')}</select></label><button type="submit" class="btn full"${disabled}>Install on Scraphulk</button></form>`;
 }
 function itemCard(item,hit=null){
  const c=effectiveItem(item),cat=categoryInfo[c.category]??['Component','◇'],image=c.image_url?getImage(c.image_url):null;
- const sub=subcategoryLabel(c)+(item.state==='installed'&&c.category==='melee'?' · '+meleeMountName(c):''),host=item.state==='attached'?perItem(item.parent_component_id):null,mod=c.kind==='modifier'?' · Modifier':'',count=S.items.filter(x=>x.parent_component_id===item.id).length,meta=cardPresentation(item,S.projects,S.items,c);
+ const sub=subcategoryLabel(c)+(item.state==='installed'&&isWeapon(c)?' · '+weaponMountName(c):''),host=item.state==='attached'?perItem(item.parent_component_id):null,mod=c.kind==='modifier'?' · Modifier':'',count=S.items.filter(x=>x.parent_component_id===item.id).length,meta=cardPresentation(item,S.projects,S.items,c);
  const damages=[...meta.damageNames,...attachedDamage(item),legDamageCheckText(item,S.items,S.projects)].filter(Boolean);
  const operators=componentOperatorNames(item,c);
  return `<button type="button" class="component-card category-${esc(c.category)}" data-action="open" data-id="${esc(item.id)}"><span class="thumb">${image?`<img src="${esc(image)}" alt="">`:esc(cat[1])}</span><span><span class="name">${hit?`<span class="hit-number" title="Hit location ${esc(hitRange(hit.first,hit.last))}${hit.vulnerability>0?' · +'+esc(hit.vulnerability)+' Vulnerability':''}">${esc(hitRange(hit.first,hit.last))}</span> `:''}${esc((meta.upgraded?'Upgraded ':'')+c.name)}</span><br><span class="kind">${esc(sub+mod+(host?' · '+cName(host):''))}${count?' · '+count+' attached':''}</span><br>${operators!==null?operatorAssignment(operators):''}<span class="meta">${esc(statSummary(c))} · ${conditionText(meta)}</span>${damages.length?`<span class="component-damage value-negative">${esc(damages.join(' · '))}</span>`:''}</span><span class="arrow" aria-hidden="true">›</span></button>`
@@ -245,21 +250,21 @@ function overviewActions(items,projects){
  const flight=computeOverview(items,projects);
  // A weapon takes the place of its arm's activation, rather than listing an
  // additional arm action or charging the arm separately.
- const armed=new Set(physical.filter(c=>c.category==='melee').map(meleeArmId).filter(Boolean));
+ const armed=new Set(physical.filter(isWeapon).map(weaponArmId).filter(Boolean));
  const weapons=mounted.filter(c=>c.is_functional!==false&&(!isManipulator(c)||!armed.has(c.id))&&
-   (c.category!=='melee'||meleeAttackPower(c,mounted,efficiency).available)&&
+   (!isWeapon(c)||weaponMountOperational(c,mounted))&&
    (['melee','ranged'].includes(c.category)||typeof c.stats.action_description==='string'&&c.stats.action_description.trim()));
  const actions=weapons.map(c=>{
    const s=c.stats,name=String(s.action_name??c.name);
    const meleePower=c.category==='melee'?meleeAttackPower(c,mounted,efficiency):null;
-   const result={id:c.id,name,cost:meleePower?meleePower.cost:energyCost(s.action_energy_cost??c.base_energy_cost,efficiency)};
+   const result={id:c.id,name,cost:meleePower?meleePower.cost:c.category==='ranged'?rangedAttackPower(c,physical,efficiency).cost:energyCost(s.action_energy_cost??c.base_energy_cost,efficiency)};
    if(c.subcategory==='propellers'&&s.propulsion_speed_ft!=null){
      return {...result,custom:propellerActionText(c,true,flight)};
    }
    if(c.subcategory==='combustion'&&(s.ground_leap_ft!=null||s.air_burst_ft!=null)){
      return {...result,custom:combustionActionText(c,true,flight)};
    }
-   if(c.category!=='melee'&&typeof s.action_description==='string'&&s.action_description.trim())return {...result,custom:s.action_description.trim()};
+   if(c.category!=='melee'&&(c.category!=='ranged'||weaponAttackBonus(c,mounted)==null)&&typeof s.action_description==='string'&&s.action_description.trim())return {...result,custom:s.action_description.trim()};
    const spell=c.subcategory==='spell'||c.subcategory==='spell_attack'||String(s.attack_type??'').toLowerCase().includes('spell');
    const type=s.attack_type?labelize(s.attack_type):((c.category==='melee'?'Melee':'Ranged')+' '+(spell?'Spell':'Weapon')+' Attack');
    const melee=type.toLowerCase().includes('melee');
@@ -267,13 +272,13 @@ function overviewActions(items,projects){
    const range=Number(s.range_ft)||0,explicitLong=Number(s.long_range_ft)||0;
    const long=explicitLong>0?Math.max(range,explicitLong):isSpell?0:range*2;
    const distance=melee?'reach '+(Number(s.reach_ft)||5)+' ft.':range>0?'range '+range+(long>range?'/'+long:'')+' ft.':'range —';
-   const hitBonus=s.attack_bonus==null||!Number.isFinite(Number(s.attack_bonus))?'—':Number(s.attack_bonus)>=0?'+'+Number(s.attack_bonus):'−'+Math.abs(Number(s.attack_bonus));
+   const attack=weaponAttackBonus(c,mounted),hitBonus=attack==null?'—':attack>=0?'+'+attack:'−'+Math.abs(attack);
    const target=String(s.target_text??'one target').trim().replace(/\\.$/,'');
    const dice=actionDamage(s);
    const damageType=String(s.damage_type??'').trim().toLowerCase();
    const secondary=extraDamage(s),secondaryType=String(s.extra_damage_type??'').trim().toLowerCase();
    const hitDamage=[dice==null?null:dice+(damageType?' '+damageType:'')+' damage',secondary==null?null:secondary+(secondaryType?' '+secondaryType:'')+' damage'].filter(Boolean);
-   const afterHit=[c.category==='melee'&&typeof s.action_description==='string'?s.action_description.trim():'',meleePower?.charge?'Requires at least 10 ft. of movement directly toward the target before attacking.':''].filter(Boolean).join(' ');
+   const afterHit=[isWeapon(c)&&typeof s.action_description==='string'?s.action_description.trim():'',meleePower?.charge?'Requires at least 10 ft. of movement directly toward the target before attacking.':''].filter(Boolean).join(' ');
    return {...result,type,details:hitBonus+' to hit, '+distance+', '+target+'.',damage:hitDamage.length?hitDamage.join(' plus ')+'.':null,afterHit};
  });
  const totals=new Map(),seen=new Map();
@@ -664,23 +669,26 @@ function renderDetail(){
  const damageItem=isDM()&&!blueprint&&c.kind!=='modifier'&&['storage','workshop','installed','unclaimed'].includes(item.state)?item:null;
  const workHeading=item.state==='building'?'Construction':repairProjects.length&&workProjects.some(p=>p.action_type==='upgrade')?'Repairs & upgrades':repairProjects.length?'Repairs':'Upgrades';
  const isModifier=c.kind==='modifier', stats=[salvageStat('Weight',c.weight,meta,['weight'],valuePolarity('weight',c.weight)),salvageStat('HP',`+${c.hp}`,meta,['hp'],valuePolarity('hp',c.hp))];
- if(c.base_energy_cost!=null){
+ const mountedWeaponPower=!previews&&item.state==='installed'&&c.kind==='device'&&c.category==='ranged'&&weaponArmId(c)?rangedAttackPower(c,mountedComponents(S.items,S.projects),o.efficiency):null;
+ if(c.base_energy_cost!=null||mountedWeaponPower||c.category==='ranged'&&s.action_energy_cost!=null){
    const mounted=!previews&&effectiveState(item)==='installed';
-   const cost=mounted?`${c.base_energy_cost} (${energyCost(c.base_energy_cost,o.efficiency)})`:c.base_energy_cost;
-   stats.push(salvageStat('Energy Cost',cost,meta,['base_energy_cost'],valuePolarity('base_energy_cost',c.base_energy_cost)));
+   const base=mountedWeaponPower?mountedWeaponPower.base:(c.category==='ranged'?(s.action_energy_cost??c.base_energy_cost):c.base_energy_cost);
+   const cost=mounted?`${base??'—'} (${energyCost(base,o.efficiency)??'—'})`:base;
+   stats.push(salvageStat(mountedWeaponPower?'Energy Cost (Weapon + Arm)':'Energy Cost',cost,meta,['base_energy_cost','stats.action_energy_cost'],valuePolarity('base_energy_cost',base)));
  }
  const tire=flatTireProfile(c);
  const balloon=balloonProfile(c);
  const configOptions=configurationOptions(c),configured=!previews&&item.state==='installed'&&configOptions.length>0,config=mountConfiguration(c);
- if(!previews&&item.state==='installed'&&c.category==='melee')stats.push(salvageStat('Mounted On',meleeMountName(c),meta,[],'neutral'));
+ if(!previews&&item.state==='installed'&&isWeapon(c))stats.push(salvageStat('Mounted On',weaponMountName(c),meta,[],'neutral'));
  if(configured){stats.push(salvageStat('Configuration',config.label,meta,[],'neutral'));if(c.subcategory==='propellers'&&config.value==='top')stats.push(salvageStat('Base Vertical Speed','5 ft.',meta,[],'positive'));}
  const statLabels={lift:'Lift',vertical_speed_ft:'Base Vertical Speed',propulsion_speed_ft:'Propulsion Speed',ground_leap_ft:'Ground Leap',air_burst_ft:'Horizontal Thrust',balloon_count:'Balloons',weight_capacity:'Capacity',base_ac:'Base AC',torque:'Torque',base_speed_ft:'Base Speed',range_ft:'Range',reach_ft:'Reach',attack_bonus:'Attack',efficiency:'Efficiency',energy_capacity:'Battery Capacity',protected_energy:'Protected Energy',operator_capacity:'Operators',occupant_size:'Occupant size',ac_bonus:'AC Bonus',tire_count:'Tires',vulnerability:'Vulnerability',leg_damage_dc:'Damage Check DC',leg_stability_bonus:'Stability Bonus'};
  for(const [k,v] of Object.entries(s)){
    if(k==='mount_configuration'||k==='arm_component_id'||(configured&&c.subcategory==='combustion'&&(config.value==='rear'&&k==='ground_leap_ft'||config.value==='bottom'&&k==='air_burst_ft')))continue;
    if(configured&&c.subcategory==='propellers'&&config.value==='top'&&k==='propulsion_speed_ft'){stats.push(salvageStat('Powered Lift',v,meta,['stats.propulsion_speed_ft'],valuePolarity('stats.propulsion_speed_ft',v)));continue;}
    if(/^balloon_\d+_ruptured$/.test(k)||['damage_dice_count','damage_die_sides','damage_bonus','extra_damage_type','extra_damage_dice_count','extra_damage_die_sides','extra_damage_bonus','extra_damage_enabled','minimum_weight','flat_tires','flat_tire_slots','flat_tire_torque_loss','action_name','action_description','action_energy_cost'].includes(k)||v==null||typeof v==='object')continue;
-   const display=k==='lift'&&balloon?.loss?balloon.lift+' / '+v:k==='torque'&&tire?.loss?Math.max(0,n(v)-tire.loss)+' / '+v:k.endsWith('_ft')?v+' ft.':(['attack_bonus','ac_bonus','vulnerability','leg_stability_bonus'].includes(k)&&v>=0?'+'+v:typeof v==='string'?labelize(v):v);
-   stats.push(salvageStat(k==='lift'&&balloon?.loss?'Lift (current / base)':k==='torque'&&tire?.loss?'Torque (current / base)':statLabels[k]??labelize(k),display,meta,['stats.'+k],(k==='torque'&&tire?.loss||k==='lift'&&balloon?.loss)?'negative':valuePolarity('stats.'+k,v)));
+   const mountBonus=!previews&&item.state==='installed'&&k==='attack_bonus'?rangedMountBonus(c,operationalMountedComponents(mountedComponents(S.items,S.projects))):0;
+   const display=mountBonus?(n(v)+mountBonus>=0?'+':'')+(n(v)+mountBonus)+' (+'+mountBonus+' mount)':k==='lift'&&balloon?.loss?balloon.lift+' / '+v:k==='torque'&&tire?.loss?Math.max(0,n(v)-tire.loss)+' / '+v:k.endsWith('_ft')?v+' ft.':(['attack_bonus','ac_bonus','vulnerability','leg_stability_bonus'].includes(k)&&v>=0?'+'+v:typeof v==='string'?labelize(v):v);
+   stats.push(salvageStat(k==='lift'&&balloon?.loss?'Lift (current / base)':k==='torque'&&tire?.loss?'Torque (current / base)':statLabels[k]??labelize(k),display,meta,['stats.'+k],(k==='torque'&&tire?.loss||k==='lift'&&balloon?.loss)?'negative':valuePolarity('stats.'+k,mountBonus?n(v)+mountBonus:v)));
  }
  if(s.damage_dice_count!=null)stats.push(salvageStat('Damage',damageString(s),meta,['stats.damage_dice_count','stats.damage_die_sides','stats.damage_bonus'],valuePolarity('stats.damage',s.damage_dice_count)));
  if(s.extra_damage_dice_count!=null){
@@ -703,7 +711,7 @@ function renderDetail(){
  else if(item.state==='attached'&&canEditModifiers(host))actions=btn('Remove from Component','remove-modifier',item.id,'','data-destination="workshop"')+btn('Remove to Storage','remove-modifier',item.id,'secondary','data-destination="storage"');
  else if(item.state==='workshop'){
   if(!isModifier&&c.subcategory!=='operator_station'){
-   if(c.category==='melee')actions=renderMeleeInstall(item,c,o);
+   if(isWeapon(c))actions=renderWeaponInstall(item,c,o);
    else if(configOptions.length)actions=`<form id="configuration-install-form" class="form" data-component="${esc(item.id)}" style="width:100%"><label>Configuration<select name="configuration" required ${c.is_functional===false?'disabled':''}><option value="">Choose mounting configuration</option>${configOptions.map(option=>`<option value="${esc(option.value)}">${esc(option.label+' — '+option.description)}</option>`).join('')}</select></label><button type="submit" class="btn full" ${c.is_functional===false?'disabled':''}>Install on Scraphulk</button></form>`;
    else actions=btn('Install on Scraphulk','move',item.id,'','data-destination="installed"'+(c.is_functional===false?' disabled':''));
  }
@@ -714,6 +722,8 @@ function renderDetail(){
  <div class="detail-body salvage-body">
  <header class="salvage-heading">${host?`<div class="modifier-back">${btn('← Back to component','back-to-component',host.id,'secondary small')}<span class="muted small">${esc(cName(host))} · Modifier ${n(item.modifier_slot)}</span></div>`:''}<h2>${esc(title)}</h2><div class="salvage-state">${esc(meta.location)} <span class="status-dash">–</span> ${conditionText(meta)}</div><div class="detail-label">${esc(cat[0]+' · '+subcategoryLabel(c)+(isModifier?' · Modifier':''))}</div></header>
  ${item.state==='salvaged'?'<p class="salvage-destroyed">This component has been permanently destroyed and can no longer be used or collected.</p>':`<div class="detail-info salvage-stats">${stats.join('')}</div>
+ ${mountedWeaponPower?`<p class="muted small">Energy Cost: ${esc(mountedWeaponPower.weaponCost??'—')} weapon (half of ${esc(mountedWeaponPower.weaponBase??'—')}, rounded up) + ${esc(mountedWeaponPower.armBase??'—')} arm; engine efficiency applied once.</p>`:''}
+ ${!previews&&item.state==='installed'&&isWeapon(c)&&weaponArmId(c)&&!weaponMountOperational(c,mountedComponents(S.items,S.projects))?'<p class="notice error">Mounted arm is inoperable or unavailable. This weapon cannot be used.</p>':''}
  ${!blueprint&&!meta.building&&meta.inoperable?`<div class="notice error" role="status"><strong>Inoperable.</strong> ${!previews&&effectiveState(item)==='installed'?'Contributes only weight while mounted.':'Complete the required repairs before mounting or attaching this component.'}</div>`:meta.repairs.length?'<div class="notice error" role="status">Limited performance until the required repairs are complete.</div>':''}
  ${!previews&&effectiveState(item)==='installed'&&c.category==='movement'&&c.base_energy_cost!=null?(balloon?'<p class="muted small">Vertical Movement costs 1 Energy per functional balloon component, unaffected by engine efficiency.</p>':c.subcategory==='propellers'?(config.value==='top'?'<p class="muted small">Powered Lift requires activation each round. A top-mounted propeller provides no horizontal thrust.</p>':'<p class="muted small">Rear-mounted propellers provide horizontal movement only while airborne.</p>'):c.subcategory==='combustion'?'<p class="muted small">Combustion provides a separate burst movement action, not regular Movement or Lift.</p>':'<p class="muted small">Movement uses the combined energy cost shown on the Overview.</p>'):''}
  ${!previews&&item.state==='installed'&&legDamageCheckText(item,S.items,S.projects)?'<p class="notice error">'+esc(legDamageCheckText(item,S.items,S.projects))+'</p>':''}
@@ -1032,13 +1042,13 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('submit',e=>{
  const f=e.target;if(f.id==='join-form'){e.preventDefault();const submit=f.querySelector('button');submit.disabled=true;perform(async()=>{try{await join(f)}catch(x){showJoin(niceError(x));throw x}finally{submit.disabled=false}})}
- else if(f.id==='melee-install-form'){
+ else if(f.id==='weapon-install-form'){
    e.preventDefault();if(S.busy)return;const id=f.dataset.component,item=perItem(id),choice=String(new FormData(f).get('mount')??'');
-   if(!item||item.state!=='workshop'||item.definition?.category!=='melee'||effectiveItem(item).is_functional===false||!(choice==='chassis'||availableMeleeArms(S.items,S.projects).some(a=>a.id===choice))){
+   if(!item||item.state!=='workshop'||!isWeapon(item.definition)||effectiveItem(item).is_functional===false||!(choice==='chassis'||availableWeaponArms(S.items,S.projects).some(a=>a.id===choice))){
      toast('Choose an available mounting location.',true);return;
    }
    perform(async()=>{
-     try{await rpc('install_melee_weapon',{p_team:S.member.team_id,p_component:id,p_arm:choice==='chassis'?null:choice});closeTransferredItem();await refresh();toast('Installed on Scraphulk.');}
+     try{await rpc('install_weapon',{p_team:S.member.team_id,p_component:id,p_arm:choice==='chassis'?null:choice});closeTransferredItem();await refresh();toast('Installed on Scraphulk.');}
      catch(err){await refresh().catch(()=>{});if(dialog.open&&S.selected===id)renderDetail();throw err;}
    });
  }
