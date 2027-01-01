@@ -1,4 +1,4 @@
-import {categoryInfo,labelize,subcategoryLabel,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,operationalMountedComponents,flatTireProfile,flatTireRepairProjects,componentTraits,overviewTraits,missingWorkMaterials,resourceList,hitLocationTable,hitRange,visibleRepairProjects,legDamageCheckText,balloonProfile} from './model.js?v=propeller-20270101';
+import {categoryInfo,labelize,subcategoryLabel,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,operationalMountedComponents,flatTireProfile,flatTireRepairProjects,componentTraits,overviewTraits,missingWorkMaterials,resourceList,hitLocationTable,hitRange,visibleRepairProjects,legDamageCheckText,balloonProfile} from './model.js?v=propeller-20270101b';
 
 const SUPABASE_URL='https://ldvphdtvuwemmnolnsjy.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY='sb_publishable_KX1j-PNq_AylKzphq_YCUQ_uzAHvJMR';
@@ -120,7 +120,7 @@ function statSummary(c){
  if(c.is_functional===false&&['installed','attached'].includes(c.state))return c.weight+' Wt · Inoperable';
  if(c.kind==='modifier')return 'Transferable modifier';
  if(balloonProfile(c))return `Lift ${balloonProfile(c).lift} / ${balloonProfile(c).nominalLift} · ${n(s.vertical_speed_ft)} ft. base vertical`;
- if(c.category==='movement'&&c.subcategory==='propeller')return n(s.propulsion_speed_ft)+' ft. horizontal · '+(c.base_energy_cost??'—')+' Energy';
+ if(c.category==='movement'&&c.subcategory==='propellers')return n(s.propulsion_speed_ft)+' ft. horizontal · '+(c.base_energy_cost??'—')+' Energy';
  if(c.category==='movement')return `Torque ${Math.max(0,n(s.torque)-(flatTireProfile(c)?.loss??0))} · ${n(s.base_speed_ft)} ft. base`;
  if(c.category==='structure'&&c.subcategory==='chassis')return `Capacity ${s.weight_capacity??'—'} · AC ${s.base_ac??'—'}`;
  if(c.subcategory==='engine')return `Efficiency ${s.efficiency??'—'}`;
@@ -207,7 +207,7 @@ function overviewActions(items,projects){
  const actions=weapons.map(c=>{
    const s=c.stats,name=String(s.action_name??c.name);
    const result={id:c.id,name,cost:energyCost(s.action_energy_cost??c.base_energy_cost,efficiency)};
-   if(c.subcategory==='propeller'&&s.propulsion_speed_ft!=null){
+   if(c.subcategory==='propellers'&&s.propulsion_speed_ft!=null){
      const distance=Math.max(0,n(s.propulsion_speed_ft));
      return {...result,custom:(flight.canFly?'While airborne, move horizontally up to '+distance+' ft. once per round.':'Unavailable until the scraphulk has sufficient Lift to fly.')+' '+String(s.action_description??'').trim()};
    }
@@ -614,7 +614,7 @@ function renderDetail(){
  <header class="salvage-heading">${host?`<div class="modifier-back">${btn('← Back to component','back-to-component',host.id,'secondary small')}<span class="muted small">${esc(cName(host))} · Modifier ${n(item.modifier_slot)}</span></div>`:''}<h2>${esc(title)}</h2><div class="salvage-state">${esc(meta.location)} <span class="status-dash">–</span> ${conditionText(meta)}</div><div class="detail-label">${esc(cat[0]+' · '+subcategoryLabel(c)+(isModifier?' · Modifier':''))}</div></header>
  ${item.state==='salvaged'?'<p class="salvage-destroyed">This component has been permanently destroyed and can no longer be used or collected.</p>':`<div class="detail-info salvage-stats">${stats.join('')}</div>
  ${!blueprint&&!meta.building&&meta.inoperable?`<div class="notice error" role="status"><strong>Inoperable.</strong> ${!previews&&effectiveState(item)==='installed'?'Contributes only weight while mounted.':'Complete the required repairs before mounting or attaching this component.'}</div>`:meta.repairs.length?'<div class="notice error" role="status">Limited performance until the required repairs are complete.</div>':''}
- ${!previews&&effectiveState(item)==='installed'&&c.category==='movement'&&c.base_energy_cost!=null?(balloon?'<p class="muted small">Vertical Movement costs 1 Energy per functional balloon component, unaffected by engine efficiency.</p>':c.subcategory==='propeller'?'<p class="muted small">Propellers provide horizontal movement only while airborne.</p>':'<p class="muted small">Movement uses the combined energy cost shown on the Overview.</p>'):''}
+ ${!previews&&effectiveState(item)==='installed'&&c.category==='movement'&&c.base_energy_cost!=null?(balloon?'<p class="muted small">Vertical Movement costs 1 Energy per functional balloon component, unaffected by engine efficiency.</p>':c.subcategory==='propellers'?'<p class="muted small">Propellers provide horizontal movement only while airborne.</p>':'<p class="muted small">Movement uses the combined energy cost shown on the Overview.</p>'):''}
  ${!previews&&item.state==='installed'&&legDamageCheckText(item,S.items,S.projects)?'<p class="notice error">'+esc(legDamageCheckText(item,S.items,S.projects))+'</p>':''}
  ${typeof s.action_description==='string'&&s.action_description.trim()? `<section class="salvage-traits"><h3>Action</h3><article class="hulk-trait"><p><strong>⚡︎ ${esc(s.action_energy_cost??c.base_energy_cost??'—')}${!previews&&effectiveState(item)==='installed'?' ('+esc(energyCost(s.action_energy_cost??c.base_energy_cost,o.efficiency)??'—')+')':''} ${esc(s.action_name??c.name)}.</strong> ${esc(s.action_description)}</p></article></section>`:''}
  ${renderTraits(c,meta)}

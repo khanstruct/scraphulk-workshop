@@ -2,7 +2,7 @@ begin;
 insert into public.component_definitions
 (slug,name,kind,category,subcategory,description,image_url,weight,hp,base_energy_cost,stats,special_features,compatibility,modifier_effects,is_prototype,salvage_dc,modifier_slots,magical,tags)
 values
-('belt-driven-propeller','Belt-Driven Propeller','device','movement','propeller',
+('belt-driven-propeller','Belt-Driven Propeller','device','movement','propellers',
  'A carved wooden propeller on an iron shaft, driven by a leather belt and pedal mechanism. Designed to propel an airborne scraphulk horizontally without drawing power from its engine.',
  'assets/belt-driven-propeller.webp',1,3,0,
  '{"propulsion_speed_ft":10,"action_name":"Pedal Propeller","action_description":"The operator spends their action pedaling the belt drive. Requires no Energy and provides no lift or vertical movement.","action_energy_cost":0}'::jsonb,

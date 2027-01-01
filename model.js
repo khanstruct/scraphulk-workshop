@@ -118,7 +118,7 @@ export function computeOverview(items,projects){
   const verticalValid=Boolean(chassis&&engine&&adequateLift&&capacity!==null&&load<=capacity);
   const verticalSpeed=verticalValid?verticalBaseSpeed+Math.floor((lift-weight)/5)*5:0;
   const verticalEnergy=workingBalloons.length||null;
-  const mountedPropellers=physicalDevices.filter(c=>c.category==='movement'&&c.subcategory==='propeller');
+  const mountedPropellers=physicalDevices.filter(c=>c.category==='movement'&&c.subcategory==='propellers');
   const workingPropellers=mountedPropellers.filter(c=>c.is_functional!==false&&Number(c.stats.propulsion_speed_ft)>0);
   const flyingSpeed=verticalValid?workingPropellers.reduce((sum,c)=>sum+Math.max(0,Number(c.stats.propulsion_speed_ft)||0),0):0;
   const flyingEnergy=flyingSpeed?workingPropellers.reduce((sum,c)=>sum+(energyCost(c.base_energy_cost,efficiency)??0),0):null;
