@@ -121,6 +121,16 @@ export function computeOverview(items,projects){
   const capacity=chassis?.stats.weight_capacity??null;
   const baseSpeed=movement.length?Math.min(...movement.map(x=>Number(x.stats.base_speed_ft)||0)):0;
   const valid=Boolean(chassis&&engine&&movement.length&&torque>=weight&&capacity!==null&&load<=capacity);
+  const speed=valid?baseSpeed+Math.floor((torque-weight)/5)*5:0;
+  // Active climbing traits are removed by their faults and restored by repairs.
+  // Deep-Bite Cleats replaces the half-speed trait with the full-speed trait.
+  const climbFactor=movement.flatMap(c=>c.special_features??[]).reduce((max,f)=>{
+    if(f.key==='arachnid_climb')return Math.max(max,1);
+    if(f.key==='climbing')return Math.max(max,/full movement speed|equal to its movement speed/i.test(String(f.description??''))?1:0.5);
+    return max;
+  },0);
+  const climbingSpeed=Math.floor(speed*climbFactor);
+
   const mountedBalloons=physicalDevices.filter(c=>balloonProfile(c));
   const workingBalloons=mountedBalloons.filter(c=>c.is_functional!==false&&balloonProfile(c).lift>0);
   const mountedPropellers=physicalDevices.filter(c=>c.category==='movement'&&c.subcategory==='propellers');
@@ -160,7 +170,7 @@ export function computeOverview(items,projects){
   const hp=operational.reduce((s,x)=>s+x.hp,0);
   const ac=chassis?(Number(chassis.stats.base_ac)||0)+operational.reduce((s,x)=>s+(Number(x.stats.ac_bonus)||0),0):null;
   const sum=(key,sub)=>devices.filter(x=>Array.isArray(sub)?sub.includes(x.subcategory):x.subcategory===sub).reduce((s,x)=>s+(Number(x.stats[key])||0),0);
-  return {hp,ac,capacity,load,weight,torque,nominalTorque,tireLoss,hasBalloons:mountedBalloons.length>0,hasRotors:mountedRotors.length>0,hasLiftSystems,hasPropellers:mountedPropellers.some(c=>mountConfiguration(c)?.value==='rear'),canFly:verticalValid,canGroundMove:valid,flyingSpeed,flyingEnergy,lift,maxLift,passiveLift,poweredLift,rotorEnergy,rotorRequired,verticalBaseSpeed,verticalSpeed,verticalEnergy,fallRisk,fallReduction,hasGroundLocomotion:physicalDevices.some(c=>c.category==='movement'&&['legs','wheels','treads'].includes(c.subcategory)),speed:valid?baseSpeed+Math.floor((torque-weight)/5)*5:0,efficiency,movementBaseEnergy,movementEnergy,
+  return {hp,ac,capacity,load,weight,torque,nominalTorque,tireLoss,hasBalloons:mountedBalloons.length>0,hasRotors:mountedRotors.length>0,hasLiftSystems,hasPropellers:mountedPropellers.some(c=>mountConfiguration(c)?.value==='rear'),canFly:verticalValid,canGroundMove:valid,flyingSpeed,flyingEnergy,lift,maxLift,passiveLift,poweredLift,rotorEnergy,rotorRequired,verticalBaseSpeed,verticalSpeed,verticalEnergy,fallRisk,fallReduction,hasGroundLocomotion:physicalDevices.some(c=>c.category==='movement'&&['legs','wheels','treads'].includes(c.subcategory)),speed,hasClimbing:climbFactor>0,climbFactor,climbingSpeed,efficiency,movementBaseEnergy,movementEnergy,
     battery:sum('energy_capacity',['energy_storage','battery']),capacitor:sum('protected_energy',['energy_storage','capacitor']),operators:sum('operator_capacity','operator_station'),missing,warnings};
 }
 export function energyCost(base,efficiency){return base==null?null:Number(base)===0?0:Math.max(1,base-efficiency)}
