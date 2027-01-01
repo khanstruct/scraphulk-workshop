@@ -35,6 +35,8 @@ export function effective(item,items,projectList,includeModifiers=true){
   else if(result.stats.efficiency!=null)result.stats.efficiency=Math.max(0,Number(result.stats.efficiency)||0);
   result.weight=Math.max(0,Number(result.weight)||0);result.hp=Math.max(0,Number(result.hp)||0);
   if(result.base_energy_cost!=null)result.base_energy_cost=Number(result.base_energy_cost)===0&&Number(item.energy_cost_override??d.base_energy_cost)===0?0:Math.max(1,Number(result.base_energy_cost)||1);
+  // A melee weapon has no independent energy cost; its mount powers the attack.
+  if(result.kind==='device'&&result.category==='melee')result.base_energy_cost=null;
   const balloon=balloonProfile(result);
   if(balloon&&balloon.ruptured===balloon.count)result.is_functional=false;
   const mount=result.state==='installed'?mountConfiguration(result):null;
@@ -174,6 +176,18 @@ export function computeOverview(items,projects){
     battery:sum('energy_capacity',['energy_storage','battery']),capacitor:sum('protected_energy',['energy_storage','capacitor']),operators:sum('operator_capacity','operator_station'),missing,warnings};
 }
 export function energyCost(base,efficiency){return base==null?null:Number(base)===0?0:Math.max(1,base-efficiency)}
+// The attachment link may be a direct arm parent, or a separate installed
+// weapon linked to an arm by instance ID. A disabled/missing arm is not a ram.
+export function isManipulator(c){return c?.kind==='device'&&c.category==='utility'&&['manipulator','arm','arms'].includes(c.subcategory)}
+export function meleeArmId(c){return c?.category==='melee'?(c.stats?.arm_component_id??(c.state==='attached'?c.parent_component_id:null)):null}
+export function meleeAttackPower(c,mounted,efficiency){
+  const armId=meleeArmId(c);
+  if(!armId)return {available:true,cost:0,charge:true};
+  const arm=mounted.find(x=>x.id===armId&&isManipulator(x));
+  if(!arm||arm.is_functional===false)return {available:false,cost:null,charge:false};
+  return {available:true,cost:energyCost(arm.base_energy_cost,efficiency),charge:false};
+}
+
 export function compatibility(mod,device){
   if(mod.kind!=='modifier'||device.kind==='modifier')return false;
   const c=mod.compatibility??{};
