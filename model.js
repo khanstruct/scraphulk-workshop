@@ -15,7 +15,7 @@ export function applyEffect(target,e){
 }
 export function effective(item,items,projectList,includeModifiers=true){
   const d=item.definition??{};
-  const result={...clone(d),id:item.id,definition_id:item.definition_id,state:item.state,parent_component_id:item.parent_component_id,source_region:item.source_region,is_functional:item.is_functional,
+  const result={...clone(d),id:item.id,definition_id:item.definition_id,state:item.state,parent_component_id:item.parent_component_id,source_region:item.source_region,is_functional:item.is_functional,operator_ids:[...(item.operator_ids??[])],
     name:item.name_override??d.name??'Unknown component',
     weight:item.weight_override??d.weight??0,hp:item.hp_override??d.hp??0,base_energy_cost:item.energy_cost_override??d.base_energy_cost??null,
     stats:{...clone(d.stats??{}),...clone(item.stats_overrides??{})},
@@ -37,6 +37,8 @@ export function effective(item,items,projectList,includeModifiers=true){
   if(result.base_energy_cost!=null)result.base_energy_cost=Number(result.base_energy_cost)===0&&Number(item.energy_cost_override??d.base_energy_cost)===0?0:Math.max(1,Number(result.base_energy_cost)||1);
   const balloon=balloonProfile(result);
   if(balloon&&balloon.ruptured===balloon.count)result.is_functional=false;
+  const mount=result.state==='installed'?mountConfiguration(result):null;
+  if(mount)result.name+=' ('+mount.label+')';
   return result;
 }
 export function mountedComponents(items,projects){
@@ -293,24 +295,37 @@ export function traitInfo(feature){
     description,polarity:vulnerability>0?'negative':vulnerability<0?'positive':polarity,vulnerability};
 }
 // Trait text is evaluated from current component values, not from stale card text.
-export function componentTraits(component){
+function assignedStationTrait(component,trait,resolveName){
+  if(component.state!=='installed'||component.subcategory!=='operator_station'||component.kind!=='device'||typeof resolveName!=='function')return trait;
+  const names=[...new Set((component.operator_ids??[]).map(resolveName).map(n=>String(n??'').trim()).filter(Boolean))];
+  if(!names.length)return trait;
+  const people=names.length===1?names[0]:names.length===2?names.join(' and '):names.slice(0,-1).join(', ')+', and '+names.at(-1);
+  const seat=people+"'s "+(names.length>1?'shared seat':'seat');
+  let description=trait.description;
+  if(trait.key==='exposed_operator')description=description.replace(/^The seat provides no cover to its operator\./,seat+' provides no cover to its '+(names.length>1?'operators':'operator')+'.');
+  else if(trait.key==='armored_cockpit')description=description.replace(/^Operators in this station have half cover\./,people+(names.length===1?' has':' have')+' half cover in '+(names.length===1?'their seat':'their shared seat')+'.');
+  else if(trait.key==='misaligned_controls')description=description.replace(/^The operator of this station has disadvantage/,people+(names.length===1?' has':' have')+' disadvantage');
+  if(description===trait.description)description=seat+': '+description;
+  return {...trait,description};
+}
+export function componentTraits(component,resolveName){
   const tire=flatTireProfile(component);
   const traits=(component.special_features??[]).map(traitInfo).map(f=>{
     if(f.key==='flat_tire'&&tire){
       const description=f.description.replace(/\s*Each flat tire reduces Torque(?: by [^.]+)?\./gi,'').trim();
       return {...f,description:(description?description+' ':'')+'Each flat tire reduces Torque.'};
     }
-    return f;
+    return assignedStationTrait(component,f,resolveName);
   });
   if(tire?.flats>0)traits.push({key:'flat_tire_condition',name:'Flat Tire',polarity:'negative',
     description:`${tire.flats} of ${tire.count} tires flat. −${tire.loss} Torque (${tire.perTire} per flat tire).`});
   return traits;
 }
-export function overviewTraits(items,projects){
+export function overviewTraits(items,projects,resolveName){
   const mounted=operationalMountedComponents(mountedComponents(items,projects));
   const grouped=new Map();
   for(const component of mounted){
-    for(const trait of componentTraits(component)){
+    for(const trait of componentTraits(component,resolveName)){
       // The Overview has one combined flat-tire condition; individual losses
       // are shown in the separate wheel-pair trackers.
       if(trait.key==='flat_tire_condition')continue;

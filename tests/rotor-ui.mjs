@@ -27,3 +27,7 @@ renderDetail();assert.match(detail.innerHTML,/Powered Lift/);assert.match(detail
 rotor.stats_overrides.mount_configuration='rear';html=renderOverview();assert.doesNotMatch(html,/Lift \(potential\)/);assert.match(html,/Rear-Mounted: Unavailable until sufficient Lift is maintained/);
 rotor.state='workshop';renderDetail();assert.match(detail.innerHTML,/configuration-install-form/);assert.match(detail.innerHTML,/value="rear"/);assert.match(detail.innerHTML,/value="top"/);
 console.log('Rotor card, mount choice, Overview and Station conditional lift display passed.');
+rotor.state='installed';rotor.stats_overrides.mount_configuration='top';assert.match(renderOverview(),/Arcane Vortex \(Top-Mounted\)/);
+renderDetail();assert.match(detail.innerHTML,/<h2>Arcane Vortex \(Top-Mounted\)<\/h2>/);
+rotor.state='workshop';renderDetail();assert.match(detail.innerHTML,/<h2>Arcane Vortex<\/h2>/);
+console.log('Configuration suffix appears only while installed.');

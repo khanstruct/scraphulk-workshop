@@ -1,4 +1,4 @@
-import {categoryInfo,labelize,subcategoryLabel,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,operationalMountedComponents,flatTireProfile,flatTireRepairProjects,componentTraits,overviewTraits,missingWorkMaterials,resourceList,hitLocationTable,hitRange,visibleRepairProjects,legDamageCheckText,balloonProfile,configurationOptions,mountConfiguration} from './model.js?v=mount-configurations-20270101';
+import {categoryInfo,labelize,subcategoryLabel,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,operationalMountedComponents,flatTireProfile,flatTireRepairProjects,componentTraits,overviewTraits,missingWorkMaterials,resourceList,hitLocationTable,hitRange,visibleRepairProjects,legDamageCheckText,balloonProfile,configurationOptions,mountConfiguration} from './model.js?v=assigned-traits-20270101';
 
 const SUPABASE_URL='https://ldvphdtvuwemmnolnsjy.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY='sb_publishable_KX1j-PNq_AylKzphq_YCUQ_uzAHvJMR';
@@ -120,8 +120,8 @@ function statSummary(c){
  if(c.is_functional===false&&['installed','attached'].includes(c.state))return c.weight+' Wt · Inoperable';
  if(c.kind==='modifier')return 'Transferable modifier';
  if(balloonProfile(c))return `Lift ${balloonProfile(c).lift} / ${balloonProfile(c).nominalLift} · ${n(s.vertical_speed_ft)} ft. base vertical`;
- if(c.category==='movement'&&c.subcategory==='propellers')return c.state==='installed'?(mountConfiguration(c).value==='top'?'Top-Mounted · Lift '+n(s.propulsion_speed_ft):'Rear-Mounted · '+n(s.propulsion_speed_ft)+' ft. horizontal') : n(s.propulsion_speed_ft)+' ft. propulsion / '+n(s.propulsion_speed_ft)+' Lift';
- if(c.category==='movement'&&c.subcategory==='combustion')return c.state==='installed'?(mountConfiguration(c).value==='bottom'?'Bottom-Mounted · '+n(s.ground_leap_ft)+' ft. leap':'Rear-Mounted · '+n(s.air_burst_ft)+' ft. thrust'):n(s.ground_leap_ft)+' ft. leap · '+n(s.air_burst_ft)+' ft. thrust';
+ if(c.category==='movement'&&c.subcategory==='propellers')return c.state==='installed'?(mountConfiguration(c).value==='top'?'Lift '+n(s.propulsion_speed_ft):n(s.propulsion_speed_ft)+' ft. horizontal') : n(s.propulsion_speed_ft)+' ft. propulsion / '+n(s.propulsion_speed_ft)+' Lift';
+ if(c.category==='movement'&&c.subcategory==='combustion')return c.state==='installed'?(mountConfiguration(c).value==='bottom'?n(s.ground_leap_ft)+' ft. leap':n(s.air_burst_ft)+' ft. thrust'):n(s.ground_leap_ft)+' ft. leap · '+n(s.air_burst_ft)+' ft. thrust';
  if(c.category==='movement')return `Torque ${Math.max(0,n(s.torque)-(flatTireProfile(c)?.loss??0))} · ${n(s.base_speed_ft)} ft. base`;
  if(c.category==='structure'&&c.subcategory==='chassis')return `Capacity ${s.weight_capacity??'—'} · AC ${s.base_ac??'—'}`;
  if(c.subcategory==='engine')return `Efficiency ${s.efficiency??'—'}`;
@@ -167,7 +167,7 @@ function balloonCheckboxes(c,title=''){
  <div class="tire-checks">${Array.from({length:b.count},(_,i)=>i+1).map(index=>`<label class="tire-check${b.rupturedSlots.includes(index)?' is-flat':''}${canEngineer()?'':' is-readonly'}"><input type="checkbox" data-balloon-rupture="${esc(c.id)}" data-balloon-index="${index}" aria-label="${esc((title||c.name)+' balloon '+index+' ruptured')}" ${b.rupturedSlots.includes(index)?'checked':''}${canEngineer()?'':' disabled'}><span>Balloon ${index}</span></label>`).join('')}</div></div>`;
 }
 function statBlockTraits(){
- const traits=overviewTraits(S.items,S.projects);
+ const traits=overviewTraits(S.items,S.projects,assignedOperatorName);
  const mounted=mountedComponents(S.items,S.projects);
  // Include the effects of attached modifiers, and identify the host they affect.
  for(const c of operationalMountedComponents(mounted).filter(x=>x.kind==='modifier')){
@@ -268,7 +268,8 @@ function hulkSpec(label,value,tone='neutral',note=''){
 
 const isStation=item=>item?.definition?.kind==='device'&&item?.definition?.subcategory==='operator_station';
 const installedStations=()=>S.items.filter(c=>c.state==='installed'&&isStation(c));
-const stationOperatorName=id=>S.stationCrew.find(m=>m.user_id===id)?.display_name??'Crew member';
+const assignedOperatorName=id=>S.stationCrew.find(m=>m.user_id===id)?.display_name??(id===S.userId?S.member?.display_name:null);
+const stationOperatorName=id=>assignedOperatorName(id)??'Crew member';
 const stationCouplers=station=>S.items.filter(c=>c.state==='attached'&&c.parent_component_id===station.id&&c.definition?.slug==='station-coupler'&&c.is_functional).length;
 function stationTargets(){
  const actions=overviewActions(S.items,S.projects).filter(a=>perItem(a.id)?.definition?.category!=='movement'),o=computeOverview(S.items,S.projects);
@@ -280,7 +281,7 @@ function stationTargets(){
 function stationActionRow(a){
  const cost=a.cost==null?'—':a.cost;
  const parts=a.id==='vertical-movement'?S.items.filter(x=>x.state==='installed'&&x.definition?.subcategory==='balloon'):a.id==='movement'?S.items.filter(x=>x.state==='installed'&&x.definition?.category==='movement'):[perItem(a.id)].filter(Boolean);
- const details=[...new Map(parts.map(effectiveItem).filter(p=>p.is_functional!==false).flatMap(componentTraits).map(t=>[t.key,t])).values()];
+ const details=[...new Map(parts.map(effectiveItem).filter(p=>p.is_functional!==false).flatMap(c=>componentTraits(c,assignedOperatorName)).map(t=>[t.key,t])).values()];
  return `<article class="hulk-trait station-action"><p><strong class="value-negative" title="Adjusted energy cost">⚡︎ ${esc(cost)}</strong> <strong><em>${esc(a.name)}.</em></strong> ${a.custom?esc(a.custom):`<em>${esc(a.type)}:</em> ${esc(a.details)}${a.damage?' <em>Hit:</em> '+esc(a.damage):''}`}</p>${details.map(t=>`<p class="small"><strong>${esc(t.name)}.</strong> ${esc(t.description)}</p>`).join('')}${['movement','vertical-movement'].includes(a.id)?'':btn('View component','open',a.id,'secondary small')}</article>`;
 }
 function renderStationControls(item,c){
@@ -300,7 +301,7 @@ function renderStation(){
  const seat=installedStations().find(s=>(s.operator_ids??[]).includes(S.userId));
  const header='<div class="toolbar"><h1>Operator Station</h1>'+btn('Open salvage card','scan','','secondary')+'</div>';
  if(!seat)return header+'<div class="panel empty"><h2>No station assigned</h2><p>Install an operator station from the Workshop and select your character, or ask your crew to assign you to an installed station.</p>'+btn('Refresh station','refresh-station-crew','','secondary')+'</div>';
- const c=effectiveItem(seat),functional=c.is_functional!==false,links=seat.station_links??[],actions=stationTargets().filter(a=>links.includes(a.id)),traits=functional?componentTraits(c):[],other=(seat.operator_ids??[]).filter(id=>id!==S.userId);
+ const c=effectiveItem(seat),functional=c.is_functional!==false,links=seat.station_links??[],actions=stationTargets().filter(a=>links.includes(a.id)),traits=functional?componentTraits(c,assignedOperatorName):[],other=(seat.operator_ids??[]).filter(id=>id!==S.userId);
  // Movement-linked stations also control special actions supplied by locomotion parts.
  if(links.includes('movement')){
    actions.push(...overviewActions(S.items,S.projects).filter(a=>perItem(a.id)?.definition?.category==='movement'));
@@ -494,7 +495,7 @@ function traitCard(f,notes=[]){
  return `<div class="trait-card ${esc(polarity)}"><span class="trait-mark" aria-label="${esc(labelize(polarity))} trait">${mark}</span><div class="trait-copy"><div class="trait-name">${esc(f.name)}</div><p>${esc(f.description)}</p>${notes.length?`<div class="trait-note">${notes.map(esc).join(' · ')}</div>`:''}</div></div>`;
 }
 function renderTraits(c,meta){
- const current=componentTraits(c);
+ const current=componentTraits(c,assignedOperatorName);
  const pending=meta.upgrades.flatMap(p=>(p.effects??[]).map(e=>({e,p})));
  const removals=pending.filter(({e})=>e.path==='special_features'&&e.op==='remove_key');
  const addable=pending.filter(({e})=>e.path==='special_features'&&e.op==='append'&&e.value&&typeof e.value==='object');
