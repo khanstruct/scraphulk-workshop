@@ -18,7 +18,7 @@ function readInvite(){return new URLSearchParams(location.hash.slice(1)).get('jo
 function readCard(){return new URLSearchParams(location.search).get('card')??new URLSearchParams(location.hash.slice(1)).get('card')??''}
 const readLocal=k=>{try{return localStorage.getItem(k)}catch{return null}};
 const writeLocal=(k,v)=>{try{localStorage.setItem(k,v)}catch{}};
-function getImage(raw){try{const u=new URL(raw,location.href);return ['https:','http:'].includes(u.protocol)?u.href:null}catch{return null}}
+function getImage(raw){try{const u=new URL(raw,location.href);if(/\/assets\/(repeating-ballista|gnomish-volley-gun|rotary-bolt-thrower|shardstorm|storm-conductor)\.webp$/.test(u.pathname))u.searchParams.set('v','auto-art-2');return ['https:','http:'].includes(u.protocol)?u.href:null}catch{return null}}
 const cName=c=>c.name_override??c.definition?.name??'Component';
 const perItem=(id)=>S.items.find(x=>x.id===id);
 const ownProjects=(id)=>S.projects.filter(p=>p.component_id===id);
