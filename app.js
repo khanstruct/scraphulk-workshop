@@ -1,4 +1,4 @@
-import {categoryInfo,labelize,subcategoryLabel,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,operationalMountedComponents,flatTireProfile,flatTireRepairProjects,componentTraits,overviewTraits,missingWorkMaterials,resourceList,hitLocationTable,hitRange,visibleRepairProjects,legDamageCheckText,balloonProfile,configurationOptions,mountConfiguration,isManipulator,meleeArmId,meleeAttackPower,availableMeleeArms} from './model.js?v=melee-mount-choice-20270101';
+import {categoryInfo,labelize,subcategoryLabel,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,operationalMountedComponents,flatTireProfile,flatTireRepairProjects,componentTraits,overviewTraits,missingWorkMaterials,resourceList,hitLocationTable,hitRange,visibleRepairProjects,legDamageCheckText,balloonProfile,configurationOptions,mountConfiguration,isManipulator,meleeArmId,meleeAttackPower,availableMeleeArms} from './model.js?v=mixed-damage-20270101';
 
 const SUPABASE_URL='https://ldvphdtvuwemmnolnsjy.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY='sb_publishable_KX1j-PNq_AylKzphq_YCUQ_uzAHvJMR';
@@ -129,7 +129,7 @@ function statSummary(c){
  if(c.category==='power'&&s.protected_energy!=null)return `${s.protected_energy} Protected energy`;
  if(c.subcategory==='operator_station')return `${s.operator_capacity??1} operator${s.operator_capacity===1?'':'s'}`;
  if(s.ac_bonus!=null)return `+${s.ac_bonus} AC`;
- if(s.damage_dice_count!=null)return `${damageString(s)} · ${s.range_ft??s.reach_ft??'—'} ft.`;
+ if(s.damage_dice_count!=null){const extra=extraDamage(s);return `${damageString(s)}${extra?' '+String(s.damage_type??'').toLowerCase()+' + '+extra+' '+String(s.extra_damage_type??'').toLowerCase():''} · ${s.range_ft??s.reach_ft??'—'} ft.`;}
  if(c.kind==='modifier')return 'Transferable modifier';
  return `${c.weight} Wt · ${c.hp} HP`;
 }
@@ -219,6 +219,10 @@ function actionDamage(stats){
  if(!(count>0&&sides>0))return stats.damage!=null&&Number.isFinite(Number(stats.damage))?String(stats.damage):null;
  return count+'d'+sides+(bonus>0?' + '+bonus:bonus<0?' − '+Math.abs(bonus):'');
 }
+function extraDamage(s){
+ if(s.extra_damage_enabled===false)return null;
+ return actionDamage({damage_dice_count:s.extra_damage_dice_count,damage_die_sides:s.extra_damage_die_sides,damage_bonus:s.extra_damage_bonus});
+}
 function combustionActionText(c,configured=c.state==='installed',flight=null){
  const s=c.stats,mode=mountConfiguration(c)?.value,tail=' '+String(s.action_description??'').trim();
  const rear='Rear-Mounted: propel the scraphulk up to '+Math.max(0,n(s.air_burst_ft))+' ft. horizontally while airborne or along the ground. Ground thrust requires operational ground locomotion with sufficient Torque; difficult terrain applies.';
@@ -267,8 +271,10 @@ function overviewActions(items,projects){
    const target=String(s.target_text??'one target').trim().replace(/\\.$/,'');
    const dice=actionDamage(s);
    const damageType=String(s.damage_type??'').trim().toLowerCase();
+   const secondary=extraDamage(s),secondaryType=String(s.extra_damage_type??'').trim().toLowerCase();
+   const hitDamage=[dice==null?null:dice+(damageType?' '+damageType:'')+' damage',secondary==null?null:secondary+(secondaryType?' '+secondaryType:'')+' damage'].filter(Boolean);
    const afterHit=[c.category==='melee'&&typeof s.action_description==='string'?s.action_description.trim():'',meleePower?.charge?'Requires at least 10 ft. of movement directly toward the target before attacking.':''].filter(Boolean).join(' ');
-   return {...result,type,details:hitBonus+' to hit, '+distance+', '+target+'.',damage:dice==null?null:dice+(damageType?' '+damageType:'')+' damage.',afterHit};
+   return {...result,type,details:hitBonus+' to hit, '+distance+', '+target+'.',damage:hitDamage.length?hitDamage.join(' plus ')+'.':null,afterHit};
  });
  const totals=new Map(),seen=new Map();
  for(const a of actions)totals.set(a.name,(totals.get(a.name)??0)+1);
@@ -534,12 +540,13 @@ function damageString(s){if(s.damage_dice_count==null||s.damage_die_sides==null)
 function effectText(e){
  if(/^stats\.balloon_\d+_ruptured$/.test(e.path??'')&&e.op==='set')return (e.value?'Rupture':'Restore')+' Balloon #'+e.path.match(/\d+/)[0];
  if(e.path==='is_functional'&&e.op==='set')return e.value?'Restore Operation':'Disable Operation';
- const labels={'stats.attack_bonus':'Attack','stats.range_ft':'Range','stats.damage_dice_count':'Damage dice','stats.base_speed_ft':'Base Speed','stats.propulsion_speed_ft':'Propulsion Speed','stats.ground_leap_ft':'Ground Leap','stats.air_burst_ft':'Aerial Burst','stats.torque':'Torque','stats.weight_capacity':'Weight Capacity','stats.base_ac':'AC','stats.ac_bonus':'AC','stats.energy_capacity':'Battery Capacity','stats.operator_capacity':'Operator Capacity','stats.occupant_size':'Occupant size','stats.protected_energy':'Protected Energy','base_energy_cost':'Energy Cost','weight':'Weight','hp':'HP','special_features':'Feature'};
+ const labels={'stats.attack_bonus':'Attack','stats.range_ft':'Range','stats.damage_dice_count':'Damage dice','stats.extra_damage_dice_count':'Bonus damage dice','stats.extra_damage_die_sides':'Bonus damage die size','stats.extra_damage_bonus':'Bonus damage','stats.base_speed_ft':'Base Speed','stats.propulsion_speed_ft':'Propulsion Speed','stats.ground_leap_ft':'Ground Leap','stats.air_burst_ft':'Aerial Burst','stats.torque':'Torque','stats.weight_capacity':'Weight Capacity','stats.base_ac':'AC','stats.ac_bonus':'AC','stats.energy_capacity':'Battery Capacity','stats.operator_capacity':'Operator Capacity','stats.occupant_size':'Occupant size','stats.protected_energy':'Protected Energy','base_energy_cost':'Energy Cost','weight':'Weight','hp':'HP','special_features':'Feature'};
  const label=labels[e.path]??labelize(String(e.path??'').replace(/^stats\./,''));
  if(e.op==='restore')return 'Restore '+label;
  if(e.op==='remove_key')return 'Remove '+traitInfo({key:e.value}).name;
  if(e.op==='append'&&e.path==='special_features')return 'Add '+traitInfo(e.value).name;
  if(e.op==='add')return (n(e.value)>=0?'+':'')+e.value+(e.path?.endsWith('_ft')?' ft.':'')+' '+label;
+ if(e.path==='stats.extra_damage_enabled'&&e.op==='set')return e.value?'Restore bonus damage':'Disable bonus damage';
  if(e.op==='set')return label+': '+labelize(e.value);return label;
 }
 function salvageStat(label,value,meta,paths=[],tone='neutral'){
@@ -671,11 +678,15 @@ function renderDetail(){
  for(const [k,v] of Object.entries(s)){
    if(k==='mount_configuration'||k==='arm_component_id'||(configured&&c.subcategory==='combustion'&&(config.value==='rear'&&k==='ground_leap_ft'||config.value==='bottom'&&k==='air_burst_ft')))continue;
    if(configured&&c.subcategory==='propellers'&&config.value==='top'&&k==='propulsion_speed_ft'){stats.push(salvageStat('Powered Lift',v,meta,['stats.propulsion_speed_ft'],valuePolarity('stats.propulsion_speed_ft',v)));continue;}
-   if(/^balloon_\d+_ruptured$/.test(k)||['damage_dice_count','damage_die_sides','damage_bonus','minimum_weight','flat_tires','flat_tire_slots','flat_tire_torque_loss','action_name','action_description','action_energy_cost'].includes(k)||v==null||typeof v==='object')continue;
+   if(/^balloon_\d+_ruptured$/.test(k)||['damage_dice_count','damage_die_sides','damage_bonus','extra_damage_type','extra_damage_dice_count','extra_damage_die_sides','extra_damage_bonus','extra_damage_enabled','minimum_weight','flat_tires','flat_tire_slots','flat_tire_torque_loss','action_name','action_description','action_energy_cost'].includes(k)||v==null||typeof v==='object')continue;
    const display=k==='lift'&&balloon?.loss?balloon.lift+' / '+v:k==='torque'&&tire?.loss?Math.max(0,n(v)-tire.loss)+' / '+v:k.endsWith('_ft')?v+' ft.':(['attack_bonus','ac_bonus','vulnerability','leg_stability_bonus'].includes(k)&&v>=0?'+'+v:typeof v==='string'?labelize(v):v);
    stats.push(salvageStat(k==='lift'&&balloon?.loss?'Lift (current / base)':k==='torque'&&tire?.loss?'Torque (current / base)':statLabels[k]??labelize(k),display,meta,['stats.'+k],(k==='torque'&&tire?.loss||k==='lift'&&balloon?.loss)?'negative':valuePolarity('stats.'+k,v)));
  }
  if(s.damage_dice_count!=null)stats.push(salvageStat('Damage',damageString(s),meta,['stats.damage_dice_count','stats.damage_die_sides','stats.damage_bonus'],valuePolarity('stats.damage',s.damage_dice_count)));
+ if(s.extra_damage_dice_count!=null){
+   const extra=extraDamage(s);
+   stats.push(salvageStat((s.extra_damage_type?labelize(s.extra_damage_type)+' ':'Bonus ')+'Damage',extra??'0',meta,['stats.extra_damage_dice_count','stats.extra_damage_die_sides','stats.extra_damage_bonus','stats.extra_damage_enabled'],extra?'positive':s.extra_damage_enabled===false?'negative':'neutral'));
+ }
  const host=!previews&&item.state==='attached'?perItem(item.parent_component_id):null;
  let actions='';
  if(blueprint)actions='';

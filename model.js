@@ -375,7 +375,7 @@ export function overviewTraits(items,projects,resolveName){
 }
 // A positive cost is a burden; a positive capability is a benefit.
 const burdens=new Set(['weight','base_energy_cost','adjusted_energy_cost','stats.energy_cost','stats.transport_weight','stats.transport_weight_bonus','stats.vulnerability','stats.leg_damage_dc','stats.action_energy_cost']);
-const capabilities=new Set(['hp','stats.base_ac','stats.ac_bonus','stats.weight_capacity','stats.torque','stats.base_speed_ft','stats.range_ft','stats.reach_ft','stats.attack_bonus','stats.efficiency','stats.energy_capacity','stats.protected_energy','stats.operator_capacity','stats.damage_dice_count','stats.damage_die_sides','stats.damage_bonus','stats.damage','stats.leg_stability_bonus','stats.lift','stats.vertical_speed_ft','stats.propulsion_speed_ft','stats.ground_leap_ft','stats.air_burst_ft']);
+const capabilities=new Set(['hp','stats.base_ac','stats.ac_bonus','stats.weight_capacity','stats.torque','stats.base_speed_ft','stats.range_ft','stats.reach_ft','stats.attack_bonus','stats.efficiency','stats.energy_capacity','stats.protected_energy','stats.operator_capacity','stats.damage_dice_count','stats.damage_die_sides','stats.damage_bonus','stats.extra_damage_dice_count','stats.extra_damage_die_sides','stats.extra_damage_bonus','stats.damage','stats.leg_stability_bonus','stats.lift','stats.vertical_speed_ft','stats.propulsion_speed_ft','stats.ground_leap_ft','stats.air_burst_ft']);
 export function valuePolarity(path,value){
   if(typeof value!=='number'||!Number.isFinite(value)||value===0)return 'neutral';
   if(burdens.has(path))return value>0?'negative':'positive';
@@ -385,7 +385,7 @@ export function valuePolarity(path,value){
 export function changePolarity(effect){
   if(effect.op==='restore')return 'positive';
   if(effect.op==='add')return valuePolarity(effect.path,Number(effect.value));
-  if(effect.path==='is_functional'&&effect.op==='set')return effect.value?'positive':'negative';
+  if(['is_functional','stats.extra_damage_enabled'].includes(effect.path)&&effect.op==='set')return effect.value?'positive':'negative';
   if(effect.path==='special_features'){
     if(effect.op==='append')return traitInfo(effect.value).polarity;
     if(effect.op==='remove_key'){
