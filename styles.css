@@ -277,3 +277,6 @@
 .hulk-damage{margin:14px 0 0;padding:10px 12px;border:1px solid #9c6253;border-radius:7px;background:#402a27}
 .hulk-damage h2{font-family:Georgia,serif;font-size:17px;margin-bottom:3px}
 .hulk-damage p{font-size:13px;line-height:1.45;margin-top:3px;overflow-wrap:anywhere}
+
+/* Operator assignments are a distinct, readable line on functions and cards. */
+.operator-assignment{display:block;font:500 12px/1.35 system-ui,sans-serif;color:var(--muted);margin-top:4px;overflow-wrap:anywhere}.operator-assignment.value-negative{font-weight:700}.component-card .operator-assignment{font-size:11px;margin-top:0;margin-bottom:3px}.hulk-core-stat .operator-assignment{margin-top:6px;font-size:11px}.unassigned-functions{overflow-wrap:anywhere}

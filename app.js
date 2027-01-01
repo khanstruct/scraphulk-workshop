@@ -162,7 +162,8 @@ function itemCard(item,hit=null){
  const c=effectiveItem(item),cat=categoryInfo[c.category]??['Component','◇'],image=c.image_url?getImage(c.image_url):null;
  const sub=subcategoryLabel(c)+(item.state==='installed'&&c.category==='melee'?' · '+meleeMountName(c):''),host=item.state==='attached'?perItem(item.parent_component_id):null,mod=c.kind==='modifier'?' · Modifier':'',count=S.items.filter(x=>x.parent_component_id===item.id).length,meta=cardPresentation(item,S.projects,S.items,c);
  const damages=[...meta.damageNames,...attachedDamage(item),legDamageCheckText(item,S.items,S.projects)].filter(Boolean);
- return `<button type="button" class="component-card category-${esc(c.category)}" data-action="open" data-id="${esc(item.id)}"><span class="thumb">${image?`<img src="${esc(image)}" alt="">`:esc(cat[1])}</span><span><span class="name">${hit?`<span class="hit-number" title="Hit location ${esc(hitRange(hit.first,hit.last))}${hit.vulnerability>0?' · +'+esc(hit.vulnerability)+' Vulnerability':''}">${esc(hitRange(hit.first,hit.last))}</span> `:''}${esc((meta.upgraded?'Upgraded ':'')+c.name)}</span><br><span class="kind">${esc(sub+mod+(host?' · '+cName(host):''))}${count?' · '+count+' attached':''}${item.state==='installed'&&c.subcategory==='operator_station'&&(item.operator_ids??[]).length?' · '+esc(item.operator_ids.map(stationOperatorName).join(', ')):''}</span><br><span class="meta">${esc(statSummary(c))} · ${conditionText(meta)}</span>${damages.length?`<span class="component-damage value-negative">${esc(damages.join(' · '))}</span>`:''}</span><span class="arrow" aria-hidden="true">›</span></button>`
+ const operators=componentOperatorNames(item,c);
+ return `<button type="button" class="component-card category-${esc(c.category)}" data-action="open" data-id="${esc(item.id)}"><span class="thumb">${image?`<img src="${esc(image)}" alt="">`:esc(cat[1])}</span><span><span class="name">${hit?`<span class="hit-number" title="Hit location ${esc(hitRange(hit.first,hit.last))}${hit.vulnerability>0?' · +'+esc(hit.vulnerability)+' Vulnerability':''}">${esc(hitRange(hit.first,hit.last))}</span> `:''}${esc((meta.upgraded?'Upgraded ':'')+c.name)}</span><br><span class="kind">${esc(sub+mod+(host?' · '+cName(host):''))}${count?' · '+count+' attached':''}</span><br>${operators!==null?operatorAssignment(operators):''}<span class="meta">${esc(statSummary(c))} · ${conditionText(meta)}</span>${damages.length?`<span class="component-damage value-negative">${esc(damages.join(' · '))}</span>`:''}</span><span class="arrow" aria-hidden="true">›</span></button>`
 }
 function attachedModifierCards(hostIds){
  const ids=new Set(hostIds),items=sortItems(S.items.filter(x=>x.state==='attached'&&ids.has(x.parent_component_id)));
@@ -280,13 +281,13 @@ function statBlockActions(){
  const actions=overviewActions(S.items,S.projects);
  const rows=actions.map(a=>{
    const energy=`<strong class="value-negative" style="white-space:nowrap" title="Adjusted Energy cost" aria-label="${a.cost==null?'Unconfigured':esc(a.cost)} Energy">⚡︎ ${esc(a.cost??'—')}</strong>`;
-   return `<article class="hulk-trait"><p>${energy} <strong><em>${esc(a.name)}.</em></strong> ${a.custom?esc(a.custom):`<em>${esc(a.type)}:</em> ${esc(a.details)}${a.damage?' <em>Hit:</em> '+esc(a.damage):''}${a.afterHit?' '+esc(a.afterHit):''}`}</p></article>`;
+   return `<article class="hulk-trait"><p>${energy} <strong><em>${esc(a.name)}.</em></strong> ${a.custom?esc(a.custom):`<em>${esc(a.type)}:</em> ${esc(a.details)}${a.damage?' <em>Hit:</em> '+esc(a.damage):''}${a.afterHit?' '+esc(a.afterHit):''}`}</p>${operatorAssignment(functionOperatorNames(actionControlTarget(a)))}</article>`;
  });
  return `<section class="hulk-traits hulk-actions"><h2>Actions</h2><div class="hulk-trait-list">${rows.join('')||'<p class="muted">No mounted attack or action components.</p>'}</div></section>`;
 }
-function hulkCore(label,value,tone='neutral',cost=null,baseCost=null,note=''){
+function hulkCore(label,value,tone='neutral',cost=null,baseCost=null,note='',operators=null){
  const energy=cost==null?'':` <span class="value-negative" style="white-space:nowrap" title="${baseCost==null?'Energy required for the displayed action':'Movement energy: '+esc(baseCost)+' base − engine efficiency (minimum 1)'}" aria-label="${esc(cost)} Energy per Movement action">⚡︎ ${esc(cost)}</span>`;
- return `<div class="hulk-core-stat"><dt>${esc(label)}${energy}</dt><dd class="value-${esc(tone)}">${esc(value)}${note?`<small style="display:block;margin-top:6px;color:var(--muted);font:400 11px/1.3 system-ui,sans-serif">${esc(note)}</small>`:''} </dd></div>`;
+ return `<div class="hulk-core-stat"><dt>${esc(label)}${energy}</dt><dd class="value-${esc(tone)}">${esc(value)}${note?`<small style="display:block;margin-top:6px;color:var(--muted);font:400 11px/1.3 system-ui,sans-serif">${esc(note)}</small>`:''}${operators!==null?operatorAssignment(operators):''} </dd></div>`;
 }
 function hulkSpec(label,value,tone='neutral',note=''){
  return `<div class="hulk-spec"><dt>${esc(label)}</dt><dd><span class="value-${esc(tone)}">${esc(value)}</span>${note?`<small>${esc(note)}</small>`:''}</dd></div>`;
@@ -296,6 +297,36 @@ const isStation=item=>item?.definition?.kind==='device'&&item?.definition?.subca
 const installedStations=()=>S.items.filter(c=>c.state==='installed'&&isStation(c));
 const assignedOperatorName=id=>S.stationCrew.find(m=>m.user_id===id)?.display_name??(id===S.userId?S.member?.display_name:null);
 const stationOperatorName=id=>assignedOperatorName(id)??'Crew member';
+function operatorNames(ids){
+ return [...new Set((ids??[]).filter(Boolean))].map(stationOperatorName);
+}
+function functionOperatorNames(target){
+ return operatorNames(installedStations().filter(s=>(s.station_links??[]).includes(target)).flatMap(s=>s.operator_ids??[]));
+}
+function actionControlTarget(action){
+ return perItem(action.id)?.definition?.category==='movement'||action.id==='vertical-movement'?'movement':action.id;
+}
+function operatorAssignment(names){
+ const text=names.length?'Assigned to '+(names.length===1?names[0]:names.length===2?names.join(' and '):names.slice(0,-1).join(', ')+', and '+names.at(-1)):'(Unassigned)';
+ return `<span class="operator-assignment${names.length?'':' value-negative'}">${esc(text)}</span>`;
+}
+function componentOperatorNames(item,c){
+ if(item.state!=='installed'||c.kind!=='device')return null;
+ if(isStation(item))return operatorNames(item.operator_ids);
+ if(c.category==='movement')return functionOperatorNames('movement');
+ if(isManipulator(c)){
+   const weapon=weaponOnArm(item.id);
+   if(weapon)return functionOperatorNames(weapon.id);
+ }
+ if(['melee','ranged'].includes(c.category)||(typeof c.stats.action_description==='string'&&c.stats.action_description.trim())||
+   installedStations().some(s=>(s.station_links??[]).includes(item.id)))return functionOperatorNames(item.id);
+ // Passive components do not require an operator or count as unassigned.
+ return null;
+}
+function unassignedFunctions(){
+ return stationTargets().filter(a=>functionOperatorNames(actionControlTarget(a)).length===0).map(a=>a.name);
+}
+
 const stationCouplers=station=>S.items.filter(c=>c.state==='attached'&&c.parent_component_id===station.id&&c.definition?.slug==='station-coupler'&&c.is_functional).length;
 function stationTargets(){
  const actions=overviewActions(S.items,S.projects).filter(a=>perItem(a.id)?.definition?.category!=='movement'),o=computeOverview(S.items,S.projects);
@@ -376,10 +407,11 @@ function renderOverview(){
  const hasMounted=sub=>installed.some(c=>c.definition?.subcategory===sub&&c.definition?.kind!=='modifier');
  const hasStorageStat=stat=>installed.some(item=>item.definition?.kind==='device'&&item.definition?.category==='power'&&effectiveItem(item).stats[stat]!=null);
  const loaded=o.capacity!==null&&o.load>o.capacity,underpowered=o.weight>o.torque;
+ const unassigned=unassignedFunctions(),movementOperators=functionOperatorNames('movement');
  return `<div class="toolbar"><div><h1>Scraphulk Overview</h1></div>${btn('Open salvage card','scan','','secondary')}</div>
  <article class="hulk-statblock">
- <header class="hulk-statblock-header"><div><div class="hulk-name-row"><h2>${esc(S.team.name)}</h2>${canPilot()?'<button class="hulk-name-edit" type="button" data-action="rename-hulk" aria-label="Edit Scraphulk name" title="Edit Scraphulk name">✎</button>':''}</div>${o.missing.length?`<p class="muted value-negative"><strong>${esc(o.missing.join(' • '))}</strong></p>`:''}</div></header>
- ${hasMounted('engine')?`<dl class="hulk-core">${hulkCore('Armor Class',o.ac??'—',o.ac==null?'neutral':'positive')}${hulkCore('Hit Points',o.hp,'positive')}${hulkCore('Movement Speed',o.speed+' ft.',o.speed?'positive':'negative',o.movementEnergy,o.movementBaseEnergy,'Base Speed + 5 ft. for every full 5 Torque above Total Weight')}${o.hasClimbing?hulkCore('Climbing Speed',o.climbingSpeed+' ft.',o.climbingSpeed?'positive':'negative',o.movementEnergy,o.movementBaseEnergy,(o.climbFactor===1?'Equal to Movement Speed.':'Half Movement Speed, rounded down.')+' Uses the same Movement action.'):''}${o.hasLiftSystems?hulkCore('Vertical Movement',o.verticalSpeed+' ft.',o.verticalSpeed?'positive':'negative',o.verticalSpeed?o.verticalEnergy:null,null,o.hasRotors?'Base Vertical Speed + 5 ft. per full 5 Lift above Total Weight (all working lift sources active).':'Base Vertical Speed + 5 ft. per full 5 Lift above Total Weight; 1 Energy per working balloon component'):''}${(o.hasLiftSystems||o.hasPropellers)?hulkCore('Flying Speed',o.flyingSpeed+' ft.',o.flyingSpeed?'positive':'neutral',o.flyingEnergy,null,o.hasPropellers?(o.canFly?'Combined horizontal distance from working propellers. See their actions for activation costs.':'Requires sufficient Lift to fly.'):'Requires horizontal propulsion.'):''}</dl>
+ <header class="hulk-statblock-header"><div><div class="hulk-name-row"><h2>${esc(S.team.name)}</h2>${canPilot()?'<button class="hulk-name-edit" type="button" data-action="rename-hulk" aria-label="Edit Scraphulk name" title="Edit Scraphulk name">✎</button>':''}</div>${o.missing.length?`<p class="muted value-negative"><strong>${esc(o.missing.join(' • '))}</strong></p>`:''}${unassigned.length?`<p class="muted value-negative unassigned-functions"><strong>Unassigned Functions: ${esc(unassigned.join(' • '))}</strong></p>`:''}</div></header>
+ ${hasMounted('engine')?`<dl class="hulk-core">${hulkCore('Armor Class',o.ac??'—',o.ac==null?'neutral':'positive')}${hulkCore('Hit Points',o.hp,'positive')}${hulkCore('Movement Speed',o.speed+' ft.',o.speed?'positive':'negative',o.movementEnergy,o.movementBaseEnergy,'Base Speed + 5 ft. for every full 5 Torque above Total Weight',movementOperators)}${o.hasClimbing?hulkCore('Climbing Speed',o.climbingSpeed+' ft.',o.climbingSpeed?'positive':'negative',o.movementEnergy,o.movementBaseEnergy,(o.climbFactor===1?'Equal to Movement Speed.':'Half Movement Speed, rounded down.')+' Uses the same Movement action.',movementOperators):''}${o.hasLiftSystems?hulkCore('Vertical Movement',o.verticalSpeed+' ft.',o.verticalSpeed?'positive':'negative',o.verticalSpeed?o.verticalEnergy:null,null,o.hasRotors?'Base Vertical Speed + 5 ft. per full 5 Lift above Total Weight (all working lift sources active).':'Base Vertical Speed + 5 ft. per full 5 Lift above Total Weight; 1 Energy per working balloon component',movementOperators):''}${(o.hasLiftSystems||o.hasPropellers)?hulkCore('Flying Speed',o.flyingSpeed+' ft.',o.flyingSpeed?'positive':'neutral',o.flyingEnergy,null,o.hasPropellers?(o.canFly?'Combined horizontal distance from working propellers. See their actions for activation costs.':'Requires sufficient Lift to fly.'):'Requires horizontal propulsion.',movementOperators):''}</dl>
  <dl class="hulk-specs">
  ${hulkSpec('Chassis Load',o.load+' / '+(o.capacity??'—'),loaded?'negative':'neutral')}
  ${hulkSpec('Total Weight',o.weight,o.weight?'negative':'neutral')}
