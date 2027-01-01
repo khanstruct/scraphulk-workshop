@@ -1,4 +1,4 @@
-import {categoryInfo,labelize,subcategoryLabel,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,operationalMountedComponents,flatTireProfile,flatTireRepairProjects,componentTraits,overviewTraits,missingWorkMaterials,resourceList,hitLocationTable,hitRange,visibleRepairProjects,legDamageCheckText,balloonProfile} from './model.js?v=powered-propellers-20270101';
+import {categoryInfo,labelize,subcategoryLabel,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,operationalMountedComponents,flatTireProfile,flatTireRepairProjects,componentTraits,overviewTraits,missingWorkMaterials,resourceList,hitLocationTable,hitRange,visibleRepairProjects,legDamageCheckText,balloonProfile} from './model.js?v=combustion-20270101';
 
 const SUPABASE_URL='https://ldvphdtvuwemmnolnsjy.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY='sb_publishable_KX1j-PNq_AylKzphq_YCUQ_uzAHvJMR';
@@ -121,6 +121,7 @@ function statSummary(c){
  if(c.kind==='modifier')return 'Transferable modifier';
  if(balloonProfile(c))return `Lift ${balloonProfile(c).lift} / ${balloonProfile(c).nominalLift} · ${n(s.vertical_speed_ft)} ft. base vertical`;
  if(c.category==='movement'&&c.subcategory==='propellers')return n(s.propulsion_speed_ft)+' ft. horizontal · '+(c.base_energy_cost??'—')+' Energy';
+ if(c.category==='movement'&&c.subcategory==='combustion')return n(s.ground_leap_ft)+' ft. leap · '+n(s.air_burst_ft)+' ft. aerial burst';
  if(c.category==='movement')return `Torque ${Math.max(0,n(s.torque)-(flatTireProfile(c)?.loss??0))} · ${n(s.base_speed_ft)} ft. base`;
  if(c.category==='structure'&&c.subcategory==='chassis')return `Capacity ${s.weight_capacity??'—'} · AC ${s.base_ac??'—'}`;
  if(c.subcategory==='engine')return `Efficiency ${s.efficiency??'—'}`;
@@ -199,6 +200,9 @@ function actionDamage(stats){
  if(!(count>0&&sides>0))return stats.damage!=null&&Number.isFinite(Number(stats.damage))?String(stats.damage):null;
  return count+'d'+sides+(bonus>0?' + '+bonus:bonus<0?' − '+Math.abs(bonus):'');
 }
+function combustionActionText(s){
+ return 'Grounded: leap up to '+Math.max(0,n(s.ground_leap_ft))+' ft., clearing obstacles and difficult terrain, and land on a supporting surface. Airborne: propel the scraphulk up to '+Math.max(0,n(s.air_burst_ft))+' ft. horizontally. '+String(s.action_description??'').trim();
+}
 function overviewActions(items,projects){
  const mounted=operationalMountedComponents(mountedComponents(items,projects)).filter(c=>c.kind!=='modifier');
  const efficiency=n(mounted.find(c=>c.category==='power'&&c.subcategory==='engine')?.stats.efficiency);
@@ -210,6 +214,9 @@ function overviewActions(items,projects){
    if(c.subcategory==='propellers'&&s.propulsion_speed_ft!=null){
      const distance=Math.max(0,n(s.propulsion_speed_ft));
      return {...result,custom:(flight.canFly?'While airborne, move horizontally up to '+distance+' ft. once per round.':'Unavailable until the scraphulk has sufficient Lift to fly.')+' '+String(s.action_description??'').trim()};
+   }
+   if(c.subcategory==='combustion'&&(s.ground_leap_ft!=null||s.air_burst_ft!=null)){
+     return {...result,custom:combustionActionText(s)};
    }
    if(typeof s.action_description==='string'&&s.action_description.trim())return {...result,custom:s.action_description.trim()};
    const spell=c.subcategory==='spell'||c.subcategory==='spell_attack'||String(s.attack_type??'').toLowerCase().includes('spell');
@@ -457,7 +464,7 @@ function damageString(s){if(s.damage_dice_count==null||s.damage_die_sides==null)
 function effectText(e){
  if(/^stats\.balloon_\d+_ruptured$/.test(e.path??'')&&e.op==='set')return (e.value?'Rupture':'Restore')+' Balloon #'+e.path.match(/\d+/)[0];
  if(e.path==='is_functional'&&e.op==='set')return e.value?'Restore Operation':'Disable Operation';
- const labels={'stats.attack_bonus':'Attack','stats.range_ft':'Range','stats.damage_dice_count':'Damage dice','stats.base_speed_ft':'Base Speed','stats.propulsion_speed_ft':'Propulsion Speed','stats.torque':'Torque','stats.weight_capacity':'Weight Capacity','stats.base_ac':'AC','stats.ac_bonus':'AC','stats.energy_capacity':'Battery Capacity','stats.operator_capacity':'Operator Capacity','stats.occupant_size':'Occupant size','stats.protected_energy':'Protected Energy','base_energy_cost':'Energy Cost','weight':'Weight','hp':'HP','special_features':'Feature'};
+ const labels={'stats.attack_bonus':'Attack','stats.range_ft':'Range','stats.damage_dice_count':'Damage dice','stats.base_speed_ft':'Base Speed','stats.propulsion_speed_ft':'Propulsion Speed','stats.ground_leap_ft':'Ground Leap','stats.air_burst_ft':'Aerial Burst','stats.torque':'Torque','stats.weight_capacity':'Weight Capacity','stats.base_ac':'AC','stats.ac_bonus':'AC','stats.energy_capacity':'Battery Capacity','stats.operator_capacity':'Operator Capacity','stats.occupant_size':'Occupant size','stats.protected_energy':'Protected Energy','base_energy_cost':'Energy Cost','weight':'Weight','hp':'HP','special_features':'Feature'};
  const label=labels[e.path]??labelize(String(e.path??'').replace(/^stats\./,''));
  if(e.op==='restore')return 'Restore '+label;
  if(e.op==='remove_key')return 'Remove '+traitInfo({key:e.value}).name;
@@ -587,7 +594,7 @@ function renderDetail(){
  }
  const tire=flatTireProfile(c);
  const balloon=balloonProfile(c);
- const statLabels={lift:'Lift',vertical_speed_ft:'Base Vertical Speed',propulsion_speed_ft:'Propulsion Speed',balloon_count:'Balloons',weight_capacity:'Capacity',base_ac:'Base AC',torque:'Torque',base_speed_ft:'Base Speed',range_ft:'Range',reach_ft:'Reach',attack_bonus:'Attack',efficiency:'Efficiency',energy_capacity:'Battery Capacity',protected_energy:'Protected Energy',operator_capacity:'Operators',occupant_size:'Occupant size',ac_bonus:'AC Bonus',tire_count:'Tires',vulnerability:'Vulnerability',leg_damage_dc:'Damage Check DC',leg_stability_bonus:'Stability Bonus'};
+ const statLabels={lift:'Lift',vertical_speed_ft:'Base Vertical Speed',propulsion_speed_ft:'Propulsion Speed',ground_leap_ft:'Ground Leap',air_burst_ft:'Aerial Burst',balloon_count:'Balloons',weight_capacity:'Capacity',base_ac:'Base AC',torque:'Torque',base_speed_ft:'Base Speed',range_ft:'Range',reach_ft:'Reach',attack_bonus:'Attack',efficiency:'Efficiency',energy_capacity:'Battery Capacity',protected_energy:'Protected Energy',operator_capacity:'Operators',occupant_size:'Occupant size',ac_bonus:'AC Bonus',tire_count:'Tires',vulnerability:'Vulnerability',leg_damage_dc:'Damage Check DC',leg_stability_bonus:'Stability Bonus'};
  for(const [k,v] of Object.entries(s)){
    if(/^balloon_\d+_ruptured$/.test(k)||['damage_dice_count','damage_die_sides','damage_bonus','minimum_weight','flat_tires','flat_tire_slots','flat_tire_torque_loss','action_name','action_description','action_energy_cost'].includes(k)||v==null||typeof v==='object')continue;
    const display=k==='lift'&&balloon?.loss?balloon.lift+' / '+v:k==='torque'&&tire?.loss?Math.max(0,n(v)-tire.loss)+' / '+v:k.endsWith('_ft')?v+' ft.':(['attack_bonus','ac_bonus','vulnerability','leg_stability_bonus'].includes(k)&&v>=0?'+'+v:typeof v==='string'?labelize(v):v);
@@ -614,9 +621,9 @@ function renderDetail(){
  <header class="salvage-heading">${host?`<div class="modifier-back">${btn('← Back to component','back-to-component',host.id,'secondary small')}<span class="muted small">${esc(cName(host))} · Modifier ${n(item.modifier_slot)}</span></div>`:''}<h2>${esc(title)}</h2><div class="salvage-state">${esc(meta.location)} <span class="status-dash">–</span> ${conditionText(meta)}</div><div class="detail-label">${esc(cat[0]+' · '+subcategoryLabel(c)+(isModifier?' · Modifier':''))}</div></header>
  ${item.state==='salvaged'?'<p class="salvage-destroyed">This component has been permanently destroyed and can no longer be used or collected.</p>':`<div class="detail-info salvage-stats">${stats.join('')}</div>
  ${!blueprint&&!meta.building&&meta.inoperable?`<div class="notice error" role="status"><strong>Inoperable.</strong> ${!previews&&effectiveState(item)==='installed'?'Contributes only weight while mounted.':'Complete the required repairs before mounting or attaching this component.'}</div>`:meta.repairs.length?'<div class="notice error" role="status">Limited performance until the required repairs are complete.</div>':''}
- ${!previews&&effectiveState(item)==='installed'&&c.category==='movement'&&c.base_energy_cost!=null?(balloon?'<p class="muted small">Vertical Movement costs 1 Energy per functional balloon component, unaffected by engine efficiency.</p>':c.subcategory==='propellers'?'<p class="muted small">Propellers provide horizontal movement only while airborne.</p>':'<p class="muted small">Movement uses the combined energy cost shown on the Overview.</p>'):''}
+ ${!previews&&effectiveState(item)==='installed'&&c.category==='movement'&&c.base_energy_cost!=null?(balloon?'<p class="muted small">Vertical Movement costs 1 Energy per functional balloon component, unaffected by engine efficiency.</p>':c.subcategory==='propellers'?'<p class="muted small">Propellers provide horizontal movement only while airborne.</p>':c.subcategory==='combustion'?'<p class="muted small">Combustion provides a separate burst movement action, not regular Movement or Lift.</p>':'<p class="muted small">Movement uses the combined energy cost shown on the Overview.</p>'):''}
  ${!previews&&item.state==='installed'&&legDamageCheckText(item,S.items,S.projects)?'<p class="notice error">'+esc(legDamageCheckText(item,S.items,S.projects))+'</p>':''}
- ${typeof s.action_description==='string'&&s.action_description.trim()? `<section class="salvage-traits"><h3>Action</h3><article class="hulk-trait"><p><strong>⚡︎ ${esc(s.action_energy_cost??c.base_energy_cost??'—')}${!previews&&effectiveState(item)==='installed'?' ('+esc(energyCost(s.action_energy_cost??c.base_energy_cost,o.efficiency)??'—')+')':''} ${esc(s.action_name??c.name)}.</strong> ${esc(s.action_description)}</p></article></section>`:''}
+ ${typeof s.action_description==='string'&&s.action_description.trim()? `<section class="salvage-traits"><h3>Action</h3><article class="hulk-trait"><p><strong>⚡︎ ${esc(s.action_energy_cost??c.base_energy_cost??'—')}${!previews&&effectiveState(item)==='installed'?' ('+esc(energyCost(s.action_energy_cost??c.base_energy_cost,o.efficiency)??'—')+')':''} ${esc(s.action_name??c.name)}.</strong> ${esc(c.subcategory==='combustion'?combustionActionText(s):s.action_description)}</p></article></section>`:''}
  ${renderTraits(c,meta)}
  ${host&&!canEditModifiers(host)?'<p class="muted small">Modifiers can only be changed in the Workshop.</p>':''}
  ${isModifier?`<div class="modifier-compatibility"><strong>Compatible with:</strong> ${esc(modifierCompatibilityText(c))}${['storage','workshop'].includes(item.state)&&!previews?'<p class="muted small">Attach using an empty Modifier slot on a compatible component.</p>':''}</div>`:''}
