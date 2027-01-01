@@ -1,4 +1,4 @@
-import {categoryInfo,labelize,subcategoryLabel,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,operationalMountedComponents,flatTireProfile,flatTireRepairProjects,componentTraits,overviewTraits,missingWorkMaterials,resourceList,hitLocationTable,hitRange,visibleRepairProjects,legDamageCheckText,balloonProfile} from './model.js?v=balloons-20261231';
+import {categoryInfo,labelize,subcategoryLabel,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,operationalMountedComponents,flatTireProfile,flatTireRepairProjects,componentTraits,overviewTraits,missingWorkMaterials,resourceList,hitLocationTable,hitRange,visibleRepairProjects,legDamageCheckText,balloonProfile} from './model.js?v=propeller-20270101';
 
 const SUPABASE_URL='https://ldvphdtvuwemmnolnsjy.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY='sb_publishable_KX1j-PNq_AylKzphq_YCUQ_uzAHvJMR';
@@ -120,6 +120,7 @@ function statSummary(c){
  if(c.is_functional===false&&['installed','attached'].includes(c.state))return c.weight+' Wt · Inoperable';
  if(c.kind==='modifier')return 'Transferable modifier';
  if(balloonProfile(c))return `Lift ${balloonProfile(c).lift} / ${balloonProfile(c).nominalLift} · ${n(s.vertical_speed_ft)} ft. base vertical`;
+ if(c.category==='movement'&&c.subcategory==='propeller')return n(s.propulsion_speed_ft)+' ft. horizontal · '+(c.base_energy_cost??'—')+' Energy';
  if(c.category==='movement')return `Torque ${Math.max(0,n(s.torque)-(flatTireProfile(c)?.loss??0))} · ${n(s.base_speed_ft)} ft. base`;
  if(c.category==='structure'&&c.subcategory==='chassis')return `Capacity ${s.weight_capacity??'—'} · AC ${s.base_ac??'—'}`;
  if(c.subcategory==='engine')return `Efficiency ${s.efficiency??'—'}`;
@@ -201,10 +202,15 @@ function actionDamage(stats){
 function overviewActions(items,projects){
  const mounted=operationalMountedComponents(mountedComponents(items,projects)).filter(c=>c.kind!=='modifier');
  const efficiency=n(mounted.find(c=>c.category==='power'&&c.subcategory==='engine')?.stats.efficiency);
+ const flight=computeOverview(items,projects);
  const weapons=mounted.filter(c=>c.is_functional!==false&&(['melee','ranged'].includes(c.category)||typeof c.stats.action_description==='string'&&c.stats.action_description.trim()));
  const actions=weapons.map(c=>{
    const s=c.stats,name=String(s.action_name??c.name);
    const result={id:c.id,name,cost:energyCost(s.action_energy_cost??c.base_energy_cost,efficiency)};
+   if(c.subcategory==='propeller'&&s.propulsion_speed_ft!=null){
+     const distance=Math.max(0,n(s.propulsion_speed_ft));
+     return {...result,custom:(flight.canFly?'While airborne, move horizontally up to '+distance+' ft. once per round.':'Unavailable until the scraphulk has sufficient Lift to fly.')+' '+String(s.action_description??'').trim()};
+   }
    if(typeof s.action_description==='string'&&s.action_description.trim())return {...result,custom:s.action_description.trim()};
    const spell=c.subcategory==='spell'||c.subcategory==='spell_attack'||String(s.attack_type??'').toLowerCase().includes('spell');
    const type=s.attack_type?labelize(s.attack_type):((c.category==='melee'?'Melee':'Ranged')+' '+(spell?'Spell':'Weapon')+' Attack');
@@ -249,7 +255,7 @@ const stationCouplers=station=>S.items.filter(c=>c.state==='attached'&&c.parent_
 function stationTargets(){
  const actions=overviewActions(S.items,S.projects).filter(a=>perItem(a.id)?.definition?.category!=='movement'),o=computeOverview(S.items,S.projects);
  if(operationalMountedComponents(mountedComponents(S.items,S.projects)).some(x=>x.category==='movement'&&x.kind==='device')){
-   actions.unshift(o.hasBalloons&&!o.hasGroundLocomotion?{id:'movement',name:'Vertical Movement',cost:o.verticalEnergy,custom:'Ascend or descend up to '+o.verticalSpeed+' ft. once per round. Hovering costs no Energy.'}:{id:'movement',name:'Movement',cost:o.movementEnergy,custom:'Move up to '+o.speed+' ft. Torque '+o.torque+'; Total Weight '+o.weight+'.'});
+   actions.unshift(o.hasBalloons&&!o.hasGroundLocomotion?{id:'movement',name:'Vertical Movement',cost:o.verticalEnergy,custom:'Ascend or descend up to '+o.verticalSpeed+' ft. once per round. Hovering costs no Energy.'}:o.hasPropellers&&!o.hasGroundLocomotion?{id:'movement',name:'Flying Movement',cost:o.flyingEnergy,custom:'Horizontal propulsion requires sufficient Lift.'}:{id:'movement',name:'Movement',cost:o.movementEnergy,custom:'Move up to '+o.speed+' ft. Torque '+o.torque+'; Total Weight '+o.weight+'.'});
  }
  return actions;
 }
@@ -328,7 +334,7 @@ function renderOverview(){
  return `<div class="toolbar"><div><h1>Scraphulk Overview</h1></div>${btn('Open salvage card','scan','','secondary')}</div>
  <article class="hulk-statblock">
  <header class="hulk-statblock-header"><div><div class="hulk-name-row"><h2>${esc(S.team.name)}</h2>${canPilot()?'<button class="hulk-name-edit" type="button" data-action="rename-hulk" aria-label="Edit Scraphulk name" title="Edit Scraphulk name">✎</button>':''}</div>${o.missing.length?`<p class="muted value-negative"><strong>${esc(o.missing.join(' • '))}</strong></p>`:''}</div></header>
- ${hasMounted('engine')?`<dl class="hulk-core">${hulkCore('Armor Class',o.ac??'—',o.ac==null?'neutral':'positive')}${hulkCore('Hit Points',o.hp,'positive')}${hulkCore(o.hasBalloons?'Ground Movement':'Movement',o.speed+' ft.',o.speed?'positive':'negative',o.movementEnergy,o.movementBaseEnergy,'Base Speed + 5 ft. for every full 5 Torque above Total Weight')}${o.hasBalloons?hulkCore('Vertical Movement',o.verticalSpeed+' ft.',o.verticalSpeed?'positive':'negative',o.verticalSpeed?o.verticalEnergy:null,null,'Base Vertical Speed + 5 ft. per full 5 Lift above Total Weight; 1 Energy per working balloon component')+hulkCore('Flying Movement','0 ft.','neutral',null,null,'Requires horizontal propulsion.'):''}</dl>
+ ${hasMounted('engine')?`<dl class="hulk-core">${hulkCore('Armor Class',o.ac??'—',o.ac==null?'neutral':'positive')}${hulkCore('Hit Points',o.hp,'positive')}${hulkCore(o.hasBalloons?'Ground Movement':'Movement',o.speed+' ft.',o.speed?'positive':'negative',o.movementEnergy,o.movementBaseEnergy,'Base Speed + 5 ft. for every full 5 Torque above Total Weight')}${o.hasBalloons?hulkCore('Vertical Movement',o.verticalSpeed+' ft.',o.verticalSpeed?'positive':'negative',o.verticalSpeed?o.verticalEnergy:null,null,'Base Vertical Speed + 5 ft. per full 5 Lift above Total Weight; 1 Energy per working balloon component'):''}${(o.hasBalloons||o.hasPropellers)?hulkCore('Flying Movement',o.flyingSpeed+' ft.',o.flyingSpeed?'positive':'neutral',o.flyingEnergy,null,o.hasPropellers?(o.canFly?'Combined horizontal distance from working propellers; each requires an operator action.':'Requires sufficient Lift to fly.'):'Requires horizontal propulsion.'):''}</dl>
  <dl class="hulk-specs">
  ${hulkSpec('Chassis Load',o.load+' / '+(o.capacity??'—'),loaded?'negative':'neutral')}
  ${hulkSpec('Total Weight',o.weight,o.weight?'negative':'neutral')}
@@ -451,7 +457,7 @@ function damageString(s){if(s.damage_dice_count==null||s.damage_die_sides==null)
 function effectText(e){
  if(/^stats\.balloon_\d+_ruptured$/.test(e.path??'')&&e.op==='set')return (e.value?'Rupture':'Restore')+' Balloon #'+e.path.match(/\d+/)[0];
  if(e.path==='is_functional'&&e.op==='set')return e.value?'Restore Operation':'Disable Operation';
- const labels={'stats.attack_bonus':'Attack','stats.range_ft':'Range','stats.damage_dice_count':'Damage dice','stats.base_speed_ft':'Base Speed','stats.torque':'Torque','stats.weight_capacity':'Weight Capacity','stats.base_ac':'AC','stats.ac_bonus':'AC','stats.energy_capacity':'Battery Capacity','stats.operator_capacity':'Operator Capacity','stats.occupant_size':'Occupant size','stats.protected_energy':'Protected Energy','base_energy_cost':'Energy Cost','weight':'Weight','hp':'HP','special_features':'Feature'};
+ const labels={'stats.attack_bonus':'Attack','stats.range_ft':'Range','stats.damage_dice_count':'Damage dice','stats.base_speed_ft':'Base Speed','stats.propulsion_speed_ft':'Propulsion Speed','stats.torque':'Torque','stats.weight_capacity':'Weight Capacity','stats.base_ac':'AC','stats.ac_bonus':'AC','stats.energy_capacity':'Battery Capacity','stats.operator_capacity':'Operator Capacity','stats.occupant_size':'Occupant size','stats.protected_energy':'Protected Energy','base_energy_cost':'Energy Cost','weight':'Weight','hp':'HP','special_features':'Feature'};
  const label=labels[e.path]??labelize(String(e.path??'').replace(/^stats\./,''));
  if(e.op==='restore')return 'Restore '+label;
  if(e.op==='remove_key')return 'Remove '+traitInfo({key:e.value}).name;
@@ -581,7 +587,7 @@ function renderDetail(){
  }
  const tire=flatTireProfile(c);
  const balloon=balloonProfile(c);
- const statLabels={lift:'Lift',vertical_speed_ft:'Base Vertical Speed',balloon_count:'Balloons',weight_capacity:'Capacity',base_ac:'Base AC',torque:'Torque',base_speed_ft:'Base Speed',range_ft:'Range',reach_ft:'Reach',attack_bonus:'Attack',efficiency:'Efficiency',energy_capacity:'Battery Capacity',protected_energy:'Protected Energy',operator_capacity:'Operators',occupant_size:'Occupant size',ac_bonus:'AC Bonus',tire_count:'Tires',vulnerability:'Vulnerability',leg_damage_dc:'Damage Check DC',leg_stability_bonus:'Stability Bonus'};
+ const statLabels={lift:'Lift',vertical_speed_ft:'Base Vertical Speed',propulsion_speed_ft:'Propulsion Speed',balloon_count:'Balloons',weight_capacity:'Capacity',base_ac:'Base AC',torque:'Torque',base_speed_ft:'Base Speed',range_ft:'Range',reach_ft:'Reach',attack_bonus:'Attack',efficiency:'Efficiency',energy_capacity:'Battery Capacity',protected_energy:'Protected Energy',operator_capacity:'Operators',occupant_size:'Occupant size',ac_bonus:'AC Bonus',tire_count:'Tires',vulnerability:'Vulnerability',leg_damage_dc:'Damage Check DC',leg_stability_bonus:'Stability Bonus'};
  for(const [k,v] of Object.entries(s)){
    if(/^balloon_\d+_ruptured$/.test(k)||['damage_dice_count','damage_die_sides','damage_bonus','minimum_weight','flat_tires','flat_tire_slots','flat_tire_torque_loss','action_name','action_description','action_energy_cost'].includes(k)||v==null||typeof v==='object')continue;
    const display=k==='lift'&&balloon?.loss?balloon.lift+' / '+v:k==='torque'&&tire?.loss?Math.max(0,n(v)-tire.loss)+' / '+v:k.endsWith('_ft')?v+' ft.':(['attack_bonus','ac_bonus','vulnerability','leg_stability_bonus'].includes(k)&&v>=0?'+'+v:typeof v==='string'?labelize(v):v);
@@ -608,7 +614,7 @@ function renderDetail(){
  <header class="salvage-heading">${host?`<div class="modifier-back">${btn('← Back to component','back-to-component',host.id,'secondary small')}<span class="muted small">${esc(cName(host))} · Modifier ${n(item.modifier_slot)}</span></div>`:''}<h2>${esc(title)}</h2><div class="salvage-state">${esc(meta.location)} <span class="status-dash">–</span> ${conditionText(meta)}</div><div class="detail-label">${esc(cat[0]+' · '+subcategoryLabel(c)+(isModifier?' · Modifier':''))}</div></header>
  ${item.state==='salvaged'?'<p class="salvage-destroyed">This component has been permanently destroyed and can no longer be used or collected.</p>':`<div class="detail-info salvage-stats">${stats.join('')}</div>
  ${!blueprint&&!meta.building&&meta.inoperable?`<div class="notice error" role="status"><strong>Inoperable.</strong> ${!previews&&effectiveState(item)==='installed'?'Contributes only weight while mounted.':'Complete the required repairs before mounting or attaching this component.'}</div>`:meta.repairs.length?'<div class="notice error" role="status">Limited performance until the required repairs are complete.</div>':''}
- ${!previews&&effectiveState(item)==='installed'&&c.category==='movement'&&c.base_energy_cost!=null?(balloon?'<p class="muted small">Vertical Movement costs 1 Energy per functional balloon component, unaffected by engine efficiency.</p>':'<p class="muted small">Movement uses the combined energy cost shown on the Overview.</p>'):''}
+ ${!previews&&effectiveState(item)==='installed'&&c.category==='movement'&&c.base_energy_cost!=null?(balloon?'<p class="muted small">Vertical Movement costs 1 Energy per functional balloon component, unaffected by engine efficiency.</p>':c.subcategory==='propeller'?'<p class="muted small">Propellers provide horizontal movement only while airborne.</p>':'<p class="muted small">Movement uses the combined energy cost shown on the Overview.</p>'):''}
  ${!previews&&item.state==='installed'&&legDamageCheckText(item,S.items,S.projects)?'<p class="notice error">'+esc(legDamageCheckText(item,S.items,S.projects))+'</p>':''}
  ${typeof s.action_description==='string'&&s.action_description.trim()? `<section class="salvage-traits"><h3>Action</h3><article class="hulk-trait"><p><strong>⚡︎ ${esc(s.action_energy_cost??c.base_energy_cost??'—')}${!previews&&effectiveState(item)==='installed'?' ('+esc(energyCost(s.action_energy_cost??c.base_energy_cost,o.efficiency)??'—')+')':''} ${esc(s.action_name??c.name)}.</strong> ${esc(s.action_description)}</p></article></section>`:''}
  ${renderTraits(c,meta)}

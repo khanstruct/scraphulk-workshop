@@ -118,6 +118,10 @@ export function computeOverview(items,projects){
   const verticalValid=Boolean(chassis&&engine&&adequateLift&&capacity!==null&&load<=capacity);
   const verticalSpeed=verticalValid?verticalBaseSpeed+Math.floor((lift-weight)/5)*5:0;
   const verticalEnergy=workingBalloons.length||null;
+  const mountedPropellers=physicalDevices.filter(c=>c.category==='movement'&&c.subcategory==='propeller');
+  const workingPropellers=mountedPropellers.filter(c=>c.is_functional!==false&&Number(c.stats.propulsion_speed_ft)>0);
+  const flyingSpeed=verticalValid?workingPropellers.reduce((sum,c)=>sum+Math.max(0,Number(c.stats.propulsion_speed_ft)||0),0):0;
+  const flyingEnergy=flyingSpeed?workingPropellers.reduce((sum,c)=>sum+(energyCost(c.base_energy_cost,efficiency)??0),0):null;
   const fallReduction=devices.some(c=>(c.special_features??[]).some(f=>f.key==='shock_absorption'))?0.5:1;
   const fallRisk=mountedBalloons.length>0&&!adequateLift;
   const missing=[];
@@ -135,7 +139,7 @@ export function computeOverview(items,projects){
   const hp=operational.reduce((s,x)=>s+x.hp,0);
   const ac=chassis?(Number(chassis.stats.base_ac)||0)+operational.reduce((s,x)=>s+(Number(x.stats.ac_bonus)||0),0):null;
   const sum=(key,sub)=>devices.filter(x=>Array.isArray(sub)?sub.includes(x.subcategory):x.subcategory===sub).reduce((s,x)=>s+(Number(x.stats[key])||0),0);
-  return {hp,ac,capacity,load,weight,torque,nominalTorque,tireLoss,hasBalloons:mountedBalloons.length>0,lift,maxLift,verticalBaseSpeed,verticalSpeed,verticalEnergy,fallRisk,fallReduction,hasGroundLocomotion:physicalDevices.some(c=>c.category==='movement'&&['legs','wheels','treads'].includes(c.subcategory)),speed:valid?baseSpeed+Math.floor((torque-weight)/5)*5:0,efficiency,movementBaseEnergy,movementEnergy,
+  return {hp,ac,capacity,load,weight,torque,nominalTorque,tireLoss,hasBalloons:mountedBalloons.length>0,hasPropellers:mountedPropellers.length>0,canFly:verticalValid,flyingSpeed,flyingEnergy,lift,maxLift,verticalBaseSpeed,verticalSpeed,verticalEnergy,fallRisk,fallReduction,hasGroundLocomotion:physicalDevices.some(c=>c.category==='movement'&&['legs','wheels','treads'].includes(c.subcategory)),speed:valid?baseSpeed+Math.floor((torque-weight)/5)*5:0,efficiency,movementBaseEnergy,movementEnergy,
     battery:sum('energy_capacity',['energy_storage','battery']),capacitor:sum('protected_energy',['energy_storage','capacitor']),operators:sum('operator_capacity','operator_station'),missing,warnings};
 }
 export function energyCost(base,efficiency){return base==null?null:Number(base)===0?0:Math.max(1,base-efficiency)}
@@ -307,7 +311,7 @@ export function overviewTraits(items,projects){
 }
 // A positive cost is a burden; a positive capability is a benefit.
 const burdens=new Set(['weight','base_energy_cost','adjusted_energy_cost','stats.energy_cost','stats.transport_weight','stats.transport_weight_bonus','stats.vulnerability','stats.leg_damage_dc','stats.action_energy_cost']);
-const capabilities=new Set(['hp','stats.base_ac','stats.ac_bonus','stats.weight_capacity','stats.torque','stats.base_speed_ft','stats.range_ft','stats.reach_ft','stats.attack_bonus','stats.efficiency','stats.energy_capacity','stats.protected_energy','stats.operator_capacity','stats.damage_dice_count','stats.damage_die_sides','stats.damage_bonus','stats.damage','stats.leg_stability_bonus','stats.lift','stats.vertical_speed_ft']);
+const capabilities=new Set(['hp','stats.base_ac','stats.ac_bonus','stats.weight_capacity','stats.torque','stats.base_speed_ft','stats.range_ft','stats.reach_ft','stats.attack_bonus','stats.efficiency','stats.energy_capacity','stats.protected_energy','stats.operator_capacity','stats.damage_dice_count','stats.damage_die_sides','stats.damage_bonus','stats.damage','stats.leg_stability_bonus','stats.lift','stats.vertical_speed_ft','stats.propulsion_speed_ft']);
 export function valuePolarity(path,value){
   if(typeof value!=='number'||!Number.isFinite(value)||value===0)return 'neutral';
   if(burdens.has(path))return value>0?'negative':'positive';
