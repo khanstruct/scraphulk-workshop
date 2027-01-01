@@ -1,4 +1,4 @@
-import {categoryInfo,labelize,subcategoryLabel,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,operationalMountedComponents,flatTireProfile,flatTireRepairProjects,componentTraits,overviewTraits,missingWorkMaterials,resourceList,hitLocationTable,hitRange,visibleRepairProjects,legDamageCheckText,balloonProfile,configurationOptions,mountConfiguration,isManipulator,meleeArmId,meleeAttackPower} from './model.js?v=melee-mount-power-20270101';
+import {categoryInfo,labelize,subcategoryLabel,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,operationalMountedComponents,flatTireProfile,flatTireRepairProjects,componentTraits,overviewTraits,missingWorkMaterials,resourceList,hitLocationTable,hitRange,visibleRepairProjects,legDamageCheckText,balloonProfile,configurationOptions,mountConfiguration,isManipulator,meleeArmId,meleeAttackPower,availableMeleeArms} from './model.js?v=melee-mount-choice-20270101';
 
 const SUPABASE_URL='https://ldvphdtvuwemmnolnsjy.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY='sb_publishable_KX1j-PNq_AylKzphq_YCUQ_uzAHvJMR';
@@ -140,9 +140,27 @@ function conditionText(meta){
 function attachedDamage(item){
  return S.items.filter(x=>x.state==='attached'&&x.parent_component_id===item.id).flatMap(x=>cardPresentation(x,S.projects,S.items).damageNames.map(name=>cName(x)+': '+name));
 }
+function weaponOnArm(armId){
+ return S.items.find(item=>item.state==='installed'&&item.definition?.kind==='device'&&item.definition?.category==='melee'&&meleeArmId(effectiveItem(item))===armId);
+}
+function armMountName(id){
+ const arm=perItem(id);
+ if(!arm)return 'Unavailable arm';
+ const name=cName(arm),same=S.items.filter(x=>x.state==='installed'&&isManipulator(effectiveItem(x))&&cName(x)===name);
+ return name+(same.length>1?' #'+(same.findIndex(x=>x.id===id)+1):'');
+}
+function meleeMountName(c){
+ const id=meleeArmId(c);
+ return id?armMountName(id):'Chassis';
+}
+function renderMeleeInstall(item,c,o){
+ const arms=availableMeleeArms(S.items,S.projects);
+ const disabled=c.is_functional===false?' disabled':'';
+ return `<form id="melee-install-form" class="form" data-component="${esc(item.id)}" style="width:100%"><label>Mounting location<select name="mount" required${disabled}><option value="">Choose where to mount this weapon</option><option value="chassis">Chassis — requires a 10 ft. charge</option>${arms.map(a=>`<option value="${esc(a.id)}">${esc(armMountName(a.id)+' — ⚡ '+(energyCost(a.base_energy_cost,o.efficiency)??'—')+' Energy')}</option>`).join('')}</select></label><button type="submit" class="btn full"${disabled}>Install on Scraphulk</button></form>`;
+}
 function itemCard(item,hit=null){
  const c=effectiveItem(item),cat=categoryInfo[c.category]??['Component','◇'],image=c.image_url?getImage(c.image_url):null;
- const sub=subcategoryLabel(c),host=item.state==='attached'?perItem(item.parent_component_id):null,mod=c.kind==='modifier'?' · Modifier':'',count=S.items.filter(x=>x.parent_component_id===item.id).length,meta=cardPresentation(item,S.projects,S.items,c);
+ const sub=subcategoryLabel(c)+(item.state==='installed'&&c.category==='melee'?' · '+meleeMountName(c):''),host=item.state==='attached'?perItem(item.parent_component_id):null,mod=c.kind==='modifier'?' · Modifier':'',count=S.items.filter(x=>x.parent_component_id===item.id).length,meta=cardPresentation(item,S.projects,S.items,c);
  const damages=[...meta.damageNames,...attachedDamage(item),legDamageCheckText(item,S.items,S.projects)].filter(Boolean);
  return `<button type="button" class="component-card category-${esc(c.category)}" data-action="open" data-id="${esc(item.id)}"><span class="thumb">${image?`<img src="${esc(image)}" alt="">`:esc(cat[1])}</span><span><span class="name">${hit?`<span class="hit-number" title="Hit location ${esc(hitRange(hit.first,hit.last))}${hit.vulnerability>0?' · +'+esc(hit.vulnerability)+' Vulnerability':''}">${esc(hitRange(hit.first,hit.last))}</span> `:''}${esc((meta.upgraded?'Upgraded ':'')+c.name)}</span><br><span class="kind">${esc(sub+mod+(host?' · '+cName(host):''))}${count?' · '+count+' attached':''}${item.state==='installed'&&c.subcategory==='operator_station'&&(item.operator_ids??[]).length?' · '+esc(item.operator_ids.map(stationOperatorName).join(', ')):''}</span><br><span class="meta">${esc(statSummary(c))} · ${conditionText(meta)}</span>${damages.length?`<span class="component-damage value-negative">${esc(damages.join(' · '))}</span>`:''}</span><span class="arrow" aria-hidden="true">›</span></button>`
 }
@@ -615,6 +633,7 @@ function renderDetail(){
  const tire=flatTireProfile(c);
  const balloon=balloonProfile(c);
  const configOptions=configurationOptions(c),configured=!previews&&item.state==='installed'&&configOptions.length>0,config=mountConfiguration(c);
+ if(!previews&&item.state==='installed'&&c.category==='melee')stats.push(salvageStat('Mounted On',meleeMountName(c),meta,[],'neutral'));
  if(configured){stats.push(salvageStat('Configuration',config.label,meta,[],'neutral'));if(c.subcategory==='propellers'&&config.value==='top')stats.push(salvageStat('Base Vertical Speed','5 ft.',meta,[],'positive'));}
  const statLabels={lift:'Lift',vertical_speed_ft:'Base Vertical Speed',propulsion_speed_ft:'Propulsion Speed',ground_leap_ft:'Ground Leap',air_burst_ft:'Horizontal Thrust',balloon_count:'Balloons',weight_capacity:'Capacity',base_ac:'Base AC',torque:'Torque',base_speed_ft:'Base Speed',range_ft:'Range',reach_ft:'Reach',attack_bonus:'Attack',efficiency:'Efficiency',energy_capacity:'Battery Capacity',protected_energy:'Protected Energy',operator_capacity:'Operators',occupant_size:'Occupant size',ac_bonus:'AC Bonus',tire_count:'Tires',vulnerability:'Vulnerability',leg_damage_dc:'Damage Check DC',leg_stability_bonus:'Stability Bonus'};
  for(const [k,v] of Object.entries(s)){
@@ -633,11 +652,16 @@ function renderDetail(){
   btn('Take Resources Only','resources-only',item.card_token,'secondary',salvageBundle(item).length?'':'disabled'):
   `<span class="badge complete">Already claimed · ${esc(labelize(item.state))}</span>`;
  else if(item.state==='storage')actions=btn('Send to Workshop','move',item.id,'','data-destination="workshop"');
- else if(item.state==='installed')actions=btn('Send to Workshop','move',item.id,'secondary','data-destination="workshop"')+btn('Send to Storage','move',item.id,'secondary','data-destination="storage"');
+ else if(item.state==='installed'){
+  const mountedWeapon=isManipulator(c)?weaponOnArm(item.id):null;
+  const blocked=mountedWeapon?' disabled title="Remove the mounted weapon first."':'';
+  actions=btn('Send to Workshop','move',item.id,'secondary','data-destination="workshop"'+blocked)+btn('Send to Storage','move',item.id,'secondary','data-destination="storage"'+blocked);
+ }
  else if(item.state==='attached'&&canEditModifiers(host))actions=btn('Remove from Component','remove-modifier',item.id,'','data-destination="workshop"')+btn('Remove to Storage','remove-modifier',item.id,'secondary','data-destination="storage"');
  else if(item.state==='workshop'){
   if(!isModifier&&c.subcategory!=='operator_station'){
-   if(configOptions.length)actions=`<form id="configuration-install-form" class="form" data-component="${esc(item.id)}" style="width:100%"><label>Configuration<select name="configuration" required ${c.is_functional===false?'disabled':''}><option value="">Choose mounting configuration</option>${configOptions.map(option=>`<option value="${esc(option.value)}">${esc(option.label+' — '+option.description)}</option>`).join('')}</select></label><button type="submit" class="btn full" ${c.is_functional===false?'disabled':''}>Install on Scraphulk</button></form>`;
+   if(c.category==='melee')actions=renderMeleeInstall(item,c,o);
+   else if(configOptions.length)actions=`<form id="configuration-install-form" class="form" data-component="${esc(item.id)}" style="width:100%"><label>Configuration<select name="configuration" required ${c.is_functional===false?'disabled':''}><option value="">Choose mounting configuration</option>${configOptions.map(option=>`<option value="${esc(option.value)}">${esc(option.label+' — '+option.description)}</option>`).join('')}</select></label><button type="submit" class="btn full" ${c.is_functional===false?'disabled':''}>Install on Scraphulk</button></form>`;
    else actions=btn('Install on Scraphulk','move',item.id,'','data-destination="installed"'+(c.is_functional===false?' disabled':''));
  }
   actions+=btn('Return to Storage','move',item.id,'secondary','data-destination="storage"');
@@ -657,6 +681,7 @@ function renderDetail(){
  ${previews&&item.state==='unclaimed'?salvageBundleView(item):''}
  ${flatTireTracker(c,item,previews)}
  ${balloon&&!previews&&item.state==='installed'?'<section class="tire-tracker"><h3>Balloon ruptures</h3>'+balloonCheckboxes(c)+'</section>':''}
+ ${!previews&&item.state==='installed'&&isManipulator(c)?`<section class="panel"><h3>Mounted Weapon</h3>${weaponOnArm(item.id)?`<p>${esc(cName(weaponOnArm(item.id)))}</p>${btn('View weapon','open',weaponOnArm(item.id).id,'secondary small')}<p class="muted small">Remove the weapon before moving this arm.</p>`:'<p class="muted">Empty</p>'}</section>`:''}
  ${renderModifierSlots(item,c,previews)}
  ${!previews&&c.kind==='device'&&c.subcategory==='operator_station'&&['workshop','installed'].includes(item.state)?renderStationControls(item,c):''}
  ${c.description&&!c.description.startsWith('Prototype')?`<p class="muted salvage-description">${esc(c.description)}</p>`:''}
@@ -964,6 +989,16 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('submit',e=>{
  const f=e.target;if(f.id==='join-form'){e.preventDefault();const submit=f.querySelector('button');submit.disabled=true;perform(async()=>{try{await join(f)}catch(x){showJoin(niceError(x));throw x}finally{submit.disabled=false}})}
+ else if(f.id==='melee-install-form'){
+   e.preventDefault();if(S.busy)return;const id=f.dataset.component,item=perItem(id),choice=String(new FormData(f).get('mount')??'');
+   if(!item||item.state!=='workshop'||item.definition?.category!=='melee'||effectiveItem(item).is_functional===false||!(choice==='chassis'||availableMeleeArms(S.items,S.projects).some(a=>a.id===choice))){
+     toast('Choose an available mounting location.',true);return;
+   }
+   perform(async()=>{
+     try{await rpc('install_melee_weapon',{p_team:S.member.team_id,p_component:id,p_arm:choice==='chassis'?null:choice});closeTransferredItem();await refresh();toast('Installed on Scraphulk.');}
+     catch(err){await refresh().catch(()=>{});if(dialog.open&&S.selected===id)renderDetail();throw err;}
+   });
+ }
  else if(f.id==='configuration-install-form'){
    e.preventDefault();if(S.busy)return;const id=f.dataset.component,item=perItem(id),choice=String(new FormData(f).get('configuration')??'');
    if(!item||item.state!=='workshop'||!configurationOptions(effectiveItem(item)).some(x=>x.value===choice)){toast('Choose a valid mounting configuration.',true);return;}

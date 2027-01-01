@@ -1,6 +1,6 @@
 export const categoryInfo={structure:['Structure','▣'],movement:['Locomotion','◈'],melee:['Melee','⚔'],ranged:['Ranged','◎'],defense:['Defense','⛨'],power:['Power','ϟ'],utility:['Utility','⚒']};
 export const labelize = value => String(value??'').replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase());
-export const subcategoryLabel = c => (c.magical?'Magical ':'')+labelize(c.subcategory);
+export const subcategoryLabel = c => (c.magical?'Magical ':'')+(c.category==='utility'&&c.subcategory==='manipulation'?'Manipulator':labelize(c.subcategory));
 const clone = v => JSON.parse(JSON.stringify(v));
 export function applyEffect(target,e){
   const segments=String(e.path??'').split('.');
@@ -178,8 +178,14 @@ export function computeOverview(items,projects){
 export function energyCost(base,efficiency){return base==null?null:Number(base)===0?0:Math.max(1,base-efficiency)}
 // The attachment link may be a direct arm parent, or a separate installed
 // weapon linked to an arm by instance ID. A disabled/missing arm is not a ram.
-export function isManipulator(c){return c?.kind==='device'&&c.category==='utility'&&['manipulator','arm','arms'].includes(c.subcategory)}
+export function isManipulator(c){return c?.kind==='device'&&c.category==='utility'&&['manipulation','manipulator','arm','arms'].includes(c.subcategory)}
 export function meleeArmId(c){return c?.category==='melee'?(c.stats?.arm_component_id??(c.state==='attached'?c.parent_component_id:null)):null}
+// An inoperable weapon still physically occupies its arm until removed.
+export function availableMeleeArms(items,projects){
+  const mounted=mountedComponents(items,projects);
+  const occupied=new Set(mounted.filter(c=>c.kind==='device'&&c.category==='melee').map(meleeArmId).filter(Boolean));
+  return mounted.filter(c=>c.state==='installed'&&isManipulator(c)&&c.is_functional!==false&&!occupied.has(c.id));
+}
 export function meleeAttackPower(c,mounted,efficiency){
   const armId=meleeArmId(c);
   if(!armId)return {available:true,cost:0,charge:true};
