@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {weaponMountModifiers,weaponAttackBonus,manipulatorActionText,meleeAttackPower,rangedAttackPower,effective} from '../model.js';
+const arm={id:'arm',kind:'device',category:'utility',subcategory:'manipulation',state:'installed',is_functional:true,base_energy_cost:5,stats:{mount_melee_damage_bonus:3,mount_melee_reach_bonus_ft:10,mount_attack_bonus:1,grapple_reach_ft:15,grapple_advantage:true}};
+const melee={id:'blade',kind:'device',category:'melee',stats:{arm_component_id:'arm',attack_bonus:4}};
+const ranged={id:'cannon',kind:'device',category:'ranged',base_energy_cost:6,stats:{arm_component_id:'arm',attack_bonus:5}};
+assert.deepEqual(weaponMountModifiers(melee,[arm]),{attack:1,damage:3,reach:10,disadvantage:false});
+assert.deepEqual(weaponMountModifiers(ranged,[arm]),{attack:3,damage:0,reach:0,disadvantage:false});
+assert.equal(weaponAttackBonus(melee,[arm]),5);
+assert.equal(weaponAttackBonus(ranged,[arm]),8);
+assert.equal(meleeAttackPower(melee,[arm],3).cost,2);
+assert.equal(rangedAttackPower(ranged,[arm],3).cost,5);
+assert.match(manipulatorActionText(arm),/15 ft\./);
+assert.match(manipulatorActionText(arm),/Advantage on grapple checks/);
+assert.equal(weaponMountModifiers(melee,[{...arm,stats:{...arm.stats,mount_attack_disadvantage:true}}]).disadvantage,true);
+assert.equal(meleeAttackPower(melee,[{...arm,is_functional:false}],3).available,false);
+assert.equal(weaponAttackBonus(ranged,[]),5);
+assert.equal(manipulatorActionText({...arm,stats:{}}),'');
+console.log('Manipulator mount bonuses, reach, costs, grapple checks, damage and inoperable mounts passed.');

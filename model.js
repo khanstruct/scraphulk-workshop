@@ -210,12 +210,25 @@ export function protectionProfile(c){
   const spentSlots=Array.from({length:count},(_,i)=>i+1).filter(i=>stats['protection_'+i+'_spent']===true);
   return {count,spentSlots,spent:spentSlots.length,remaining:count-spentSlots.length,mode:stats.protection_mode==='damage'?'damage':'component',amount:Math.max(0,Number(stats.absorption_amount)||0)};
 }
+export function weaponMountModifiers(c,mounted){
+  const arm=workingWeaponArm(c,mounted),s=arm?.stats??{},melee=c?.category==='melee',ranged=c?.category==='ranged';
+  const attack=(melee||ranged)&&arm&&c?.stats?.attack_bonus!=null?(ranged?2:0)+(Number(s.mount_attack_bonus)||0):0;
+  return {attack,damage:melee?(Number(s.mount_melee_damage_bonus)||0):0,reach:melee?(Number(s.mount_melee_reach_bonus_ft)||0):0,disadvantage:Boolean((melee||ranged)&&s.mount_attack_disadvantage)};
+}
 export function rangedMountBonus(c,mounted){
-  return c?.category==='ranged'&&c.stats?.attack_bonus!=null&&Number.isFinite(Number(c.stats.attack_bonus))&&workingWeaponArm(c,mounted)?2:0;
+  return c?.category==='ranged'?weaponMountModifiers(c,mounted).attack:0;
 }
 export function weaponAttackBonus(c,mounted){
   if(c?.stats?.attack_bonus==null||!Number.isFinite(Number(c.stats.attack_bonus)))return null;
-  return Number(c.stats.attack_bonus)+rangedMountBonus(c,mounted);
+  return Number(c.stats.attack_bonus)+weaponMountModifiers(c,mounted).attack;
+}
+export function manipulatorActionText(c){
+  const s=c.stats??{};
+  if(!s.grapple_reach_ft)return String(s.action_description??'');
+  return 'With an empty gripper, manipulate or lift an object, grapple a target within '+(Number(s.grapple_reach_ft)||5)+' ft., or attempt to shove it. Resolve grapple and shove checks normally using the operator’s Athletics and the scraphulk’s size; tournament protections still apply.'+
+    (s.grapple_advantage?' Advantage on grapple checks.':'')+(s.shove_advantage?' Advantage on shove checks.':'')+
+    (s.precise_manipulation?' Advantage on checks involving delicate manipulation.':'')+(s.heavy_lifting?' Can lift particularly heavy objects, at the DM’s discretion.':'')+
+    (s.flexible_manipulation?' Can manipulate objects around corners and through narrow openings.':'');
 }
 export function rangedAttackPower(c,mounted,efficiency){
   const weaponBase=c.stats?.action_energy_cost??c.base_energy_cost??null;
@@ -433,7 +446,7 @@ export function overviewTraits(items,projects,resolveName){
 }
 // A positive cost is a burden; a positive capability is a benefit.
 const burdens=new Set(['weight','base_energy_cost','adjusted_energy_cost','stats.energy_cost','stats.transport_weight','stats.transport_weight_bonus','stats.vulnerability','stats.leg_damage_dc','stats.action_energy_cost']);
-const capabilities=new Set(['hp','stats.base_ac','stats.ac_bonus','stats.reaction_ac_bonus','stats.ranged_reaction_ac_bonus','stats.reduction_dice_count','stats.reduction_die_sides','stats.protection_slots','stats.absorption_amount','stats.weight_capacity','stats.torque','stats.base_speed_ft','stats.range_ft','stats.long_range_ft','stats.area_size_ft','stats.save_dc','stats.attacks_per_activation','stats.reach_ft','stats.attack_bonus','stats.efficiency','stats.energy_capacity','stats.protected_energy','stats.operator_capacity','stats.damage_dice_count','stats.damage_die_sides','stats.damage_bonus','stats.extra_damage_dice_count','stats.extra_damage_die_sides','stats.extra_damage_bonus','stats.damage','stats.leg_stability_bonus','stats.lift','stats.vertical_speed_ft','stats.propulsion_speed_ft','stats.ground_leap_ft','stats.air_burst_ft']);
+const capabilities=new Set(['stats.mount_attack_bonus','stats.mount_melee_damage_bonus','stats.mount_melee_reach_bonus_ft','stats.grapple_reach_ft','hp','stats.base_ac','stats.ac_bonus','stats.reaction_ac_bonus','stats.ranged_reaction_ac_bonus','stats.reduction_dice_count','stats.reduction_die_sides','stats.protection_slots','stats.absorption_amount','stats.weight_capacity','stats.torque','stats.base_speed_ft','stats.range_ft','stats.long_range_ft','stats.area_size_ft','stats.save_dc','stats.attacks_per_activation','stats.reach_ft','stats.attack_bonus','stats.efficiency','stats.energy_capacity','stats.protected_energy','stats.operator_capacity','stats.damage_dice_count','stats.damage_die_sides','stats.damage_bonus','stats.extra_damage_dice_count','stats.extra_damage_die_sides','stats.extra_damage_bonus','stats.damage','stats.leg_stability_bonus','stats.lift','stats.vertical_speed_ft','stats.propulsion_speed_ft','stats.ground_leap_ft','stats.air_burst_ft']);
 export function valuePolarity(path,value){
   if(typeof value!=='number'||!Number.isFinite(value)||value===0)return 'neutral';
   if(burdens.has(path))return value>0?'negative':'positive';
