@@ -311,6 +311,7 @@ export const featureInfo={
   exposed:['Exposed','negative'],
   exposed_operator:['Exposed','negative'],
   fragile:['Fragile','negative'],
+  durable:['Durable','positive'],
   battery:['Energy Storage','positive'],
   ignore_difficult_terrain:['Terrain Adaptation','positive'],
   unstable_firing:['Unstable Firing','negative'],
@@ -331,7 +332,20 @@ export function componentVulnerability(component){
  (component.special_features??[]).reduce((total,feature)=>total+traitVulnerability(feature),0);
 }
 export function hitLocationTable(components){
- const weighted=components.filter(c=>c.kind!=='modifier').map(c=>({id:c.id,vulnerability:componentVulnerability(c),weight:Math.max(1,1+componentVulnerability(c))}));
+ const weighted=components.filter(c=>c.kind!=='modifier').map(c=>{
+  const vulnerability=componentVulnerability(c);
+  const durable=(c.special_features??[]).some(f=>String(f.key??'').toLowerCase()==='durable');
+  return {id:c.id,vulnerability,durable,weight:Math.max(1,1+vulnerability)};
+ });
+ // Durable halves the relative hit weight after vulnerability is applied.
+ // Represent halves as integers, then reduce by the common divisor so
+ // a build with only Durable components uses the same dice as a regular build.
+ if(weighted.some(c=>c.durable)){
+  for(const c of weighted)c.weight*=c.durable?1:2;
+  const gcd=(a,b)=>b?gcd(b,a%b):a;
+  const divisor=weighted.reduce((g,c)=>gcd(g,c.weight),0);
+  for(const c of weighted)c.weight/=divisor;
+ }
  const total=weighted.reduce((sum,c)=>sum+c.weight,0);
  if(!total)return null;
  // Keep the familiar small dice for up to 20 weighted locations, then
