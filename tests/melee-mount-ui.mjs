@@ -63,6 +63,6 @@ assert.doesNotMatch(detail.innerHTML,/value="Occupied Arm"|value="Damaged Arm"|v
 lance.state='installed';lance.stats_overrides={arm_component_id:arm.id};S.selected=lance.id;
 renderDetail();assert.match(detail.innerHTML,/Mounted On/);assert.match(detail.innerHTML,/Basic Hinged Arm #1/);
 S.selected=arm.id;renderDetail();assert.match(detail.innerHTML,/Mounted Weapon/);assert.match(detail.innerHTML,/Remove the weapon before moving this arm/);assert.match(detail.innerHTML,/data-destination="workshop" disabled/);
-lance.state='workshop';delete lance.stats_overrides;S.selected=arm.id;renderDetail();assert.match(detail.innerHTML,/Mounted Weapon<\/h3><p class="muted">Empty/);
+lance.state='workshop';delete lance.stats_overrides;S.selected=arm.id;renderDetail();assert.match(detail.innerHTML,/Mounted Weapon or Shield<\/h3><p class="muted">Empty/);
 S.items=[lance,engine,chassis,seat];S.selected=lance.id;renderDetail();assert.match(detail.innerHTML,/value="chassis"/);assert.doesNotMatch(detail.innerHTML,/⚡ [0-9] Energy<\/option>/);
 console.log('Melee mount chooser, occupied/damaged arm filtering, duplicate arm names, charge/arm costs, and mount display passed.');

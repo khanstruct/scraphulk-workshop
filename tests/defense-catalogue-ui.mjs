@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import path from 'node:path';
+import {availableWeaponArms,computeOverview,effective,protectionProfile} from '../model.js';
+const dir=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+const dialog={open:false,showModal(){this.open=true},close(){this.open=false},addEventListener(){}},detail={innerHTML:''},stub={addEventListener(){}};
+globalThis.document={querySelector:s=>s==='#detail'?dialog:s==='#detail-content'?detail:stub,addEventListener(){}};
+globalThis.window={addEventListener(){}};
+globalThis.location={hash:'',search:'',href:'https://example.test/'};
+const source=fs.readFileSync(path.join(dir,'app.js'),'utf8').replace(/from '\.\/model\.js\?[^']+'/, "from '"+pathToFileURL(path.join(dir,'model.js')).href+"'").replace(/\bstart\(\);\s*$/,'export {S,renderDetail,renderOverview,renderStation};');
+const {S,renderDetail,renderOverview,renderStation}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+function device(id,category,subcategory,stats={},base=4,others={}){
+ const definition={id:'d-'+id,name:id,kind:'device',category,subcategory,weight:2,hp:4,base_energy_cost:base,stats,modifier_slots:0,...others};
+ return {id,definition_id:definition.id,definition,state:'installed',is_functional:true};
+}
+const engine=device('Engine','power','engine',{efficiency:3});
+const chassis=device('Chassis','structure','chassis',{base_ac:10,weight_capacity:35});
+const arm=device('Hinged Arm','utility','manipulation',{action_description:'Use arm.'},6);
+const spare=device('Spare Arm','utility','manipulation',{action_description:'Use arm.'},5);
+const shield=device('Deflector Shield','defense','shield',{action_description:'Raise shield.',activation_type:'reaction',reaction_ac_bonus:2,ranged_reaction_ac_bonus:3,arm_component_id:arm.id},null);
+const barrier=device('Arcane Barrier','defense','countermeasure',{action_description:'Reduce damage.',activation_type:'reaction',reduction_dice_count:2,reduction_die_sides:8},6);
+const cage=device('Reinforced Cage','defense','countermeasure',{protection_slots:2,protection_mode:'component'},null);
+const shell=device('Buffer Shell','defense','countermeasure',{protection_slots:1,protection_mode:'component'},null);
+const ablative=device('Ablative Plating','defense','countermeasure',{protection_slots:1,protection_mode:'damage',absorption_amount:15},null);
+const shock=device('Shock Absorbers','defense','countermeasure',{},null,{special_features:[{key:'impact_absorption',description:'Halve collision and fall damage.',polarity:'positive'}]});
+const lance=device('Lance','melee','piercing',{attack_bonus:4,damage_dice_count:2,damage_die_sides:8,damage_type:'piercing'},null);
+const seat=device('Seat','utility','operator_station',{operator_capacity:1});seat.operator_ids=['u'];seat.station_links=[shield.id,barrier.id];
+Object.assign(S,{team:{name:'Test',scrap:10,oil:10,conduit_crystals:10},member:{role:'player',can_engineer:true,display_name:'Pilot'},userId:'u',stationCrew:[{user_id:'u',display_name:'Pilot'}],items:[engine,chassis,arm,spare,shield,barrier,cage,shell,ablative,shock,lance,seat],selected:shield.id,projects:[],repairDefinitions:[],salvageQuotes:{},tab:'overview'});
+const html=renderOverview(),station=renderStation();
+assert.match(html,/<h2>Reactions<\/h2>/);assert.match(station,/<h2>Reactions<\/h2>/);
+for(const content of [html,station]){
+ assert.match(content,/⚡︎ 3<\/strong> <strong><em>Deflector Shield\.<\/em><\/strong>.*gain \+2 AC against that attack \(\+3 AC instead against ranged attacks\)/);
+ assert.match(content,/Arcane Barrier\.<\/em><\/strong>.*2d8 \(minimum 0\)/);
+}
+assert.equal(computeOverview(S.items,S.projects).ac,10);
+assert.equal(computeOverview(S.items,S.projects).fallReduction,.5);
+assert.match(html,/data-protective-damage="Reinforced Cage" data-layer-index="2"/);
+assert.match(html,/reduce its damage by 15/);
+assert.equal(availableWeaponArms(S.items,S.projects).some(x=>x.id===arm.id),false);
+renderDetail();assert.match(detail.innerHTML,/Energy Cost<\/div><div class="value value-negative">6 \(3\)/);
+lance.state='workshop';S.selected=lance.id;renderDetail();assert.doesNotMatch(detail.innerHTML,/value="Hinged Arm"/);
+shield.state='workshop';delete shield.definition.stats.arm_component_id;S.selected=shield.id;renderDetail();assert.match(detail.innerHTML,/Choose an available arm/);assert.doesNotMatch(detail.innerHTML,/value="chassis"/);
+shield.state='installed';shield.stats_overrides={arm_component_id:arm.id};arm.is_functional=false;assert.doesNotMatch(renderOverview(),/<em>Deflector Shield\.<\/em>/);
+arm.is_functional=true;
+const damage=(id,index,name)=>({id:id+'-'+index,component_id:id,name,action_type:'repair',status:'available',damage_effects:[{op:'set',path:'stats.protection_'+index+'_spent',value:true}],effects:[{op:'set',path:'stats.protection_'+index+'_spent',value:false}],required_progress:1,progress:0,scrap_cost:1,oil_cost:0,crystal_cost:0,dc:12});
+S.projects=[damage(cage.id,1,'Bent Outer Cage')];assert.equal(protectionProfile(effective(cage,S.items,S.projects)).remaining,1);assert.equal(effective(cage,S.items,S.projects).is_functional,true);
+S.projects.push(damage(cage.id,2,'Bent Inner Cage'));assert.equal(effective(cage,S.items,S.projects).is_functional,false);assert.match(renderOverview(),/0 \/ 2 ready/);
+cage.state='workshop';S.selected=cage.id;S.tab='workshop';renderDetail();assert.match(detail.innerHTML,/Bent Outer Cage/);assert.match(detail.innerHTML,/Bent Inner Cage/);assert.doesNotMatch(detail.innerHTML,/data-protective-damage=/);
+S.projects[0].status='completed';assert.equal(effective(cage,S.items,S.projects).is_functional,true);assert.equal(protectionProfile(effective(cage,S.items,S.projects)).remaining,1);
+console.log('Shield arm occupancy, reaction energy, no passive AC, protection layers, depleted state, real repair projects, and shock absorption passed.');

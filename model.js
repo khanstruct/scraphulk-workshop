@@ -39,6 +39,8 @@ export function effective(item,items,projectList,includeModifiers=true){
   if(result.kind==='device'&&result.category==='melee')result.base_energy_cost=null;
   const balloon=balloonProfile(result);
   if(balloon&&balloon.ruptured===balloon.count)result.is_functional=false;
+  const protection=protectionProfile(result);
+  if(protection&&protection.remaining===0)result.is_functional=false;
   const mount=result.state==='installed'?mountConfiguration(result):null;
   if(mount)result.name+=' ('+mount.label+')';
   return result;
@@ -154,7 +156,7 @@ export function computeOverview(items,projects){
   const rotorRequired=poweredLift>0&&passiveLift<weight;
   const flyingSpeed=verticalValid?workingPropellers.reduce((sum,c)=>sum+Math.max(0,Number(c.stats.propulsion_speed_ft)||0),0):0;
   const flyingEnergy=flyingSpeed?workingPropellers.reduce((sum,c)=>sum+(energyCost(c.base_energy_cost,efficiency)??0),0):null;
-  const fallReduction=devices.some(c=>(c.special_features??[]).some(f=>f.key==='shock_absorption'))?0.5:1;
+  const fallReduction=devices.some(c=>(c.special_features??[]).some(f=>['shock_absorption','impact_absorption'].includes(f.key)))?0.5:1;
   const fallRisk=hasLiftSystems&&!adequateLift;
   const missing=[];
   if(!physicalDevices.some(x=>x.subcategory==='engine'))missing.push('Missing Engine');
@@ -180,12 +182,14 @@ export function energyCost(base,efficiency){return base==null?null:Number(base)=
 // weapon linked to an arm by instance ID. A disabled/missing arm is not a ram.
 export function isManipulator(c){return c?.kind==='device'&&c.category==='utility'&&['manipulation','manipulator','arm','arms'].includes(c.subcategory)}
 export function isWeapon(c){return c?.kind==='device'&&['melee','ranged'].includes(c.category)}
-export function weaponArmId(c){return isWeapon(c)?(c.stats?.arm_component_id??(c.state==='attached'?c.parent_component_id:null)):null}
+export function isShield(c){return c?.kind==='device'&&c.category==='defense'&&c.subcategory==='shield'}
+export function isArmAttachment(c){return isWeapon(c)||isShield(c)}
+export function weaponArmId(c){return isArmAttachment(c)?(c.stats?.arm_component_id??(c.state==='attached'?c.parent_component_id:null)):null}
 // An inoperable weapon still physically occupies its arm until removed.
 // Both kinds of weapon share the same single attachment.
 export function availableWeaponArms(items,projects){
   const mounted=mountedComponents(items,projects);
-  const occupied=new Set(mounted.filter(isWeapon).map(weaponArmId).filter(Boolean));
+  const occupied=new Set(mounted.filter(isArmAttachment).map(weaponArmId).filter(Boolean));
   return mounted.filter(c=>c.state==='installed'&&isManipulator(c)&&c.is_functional!==false&&!occupied.has(c.id));
 }
 function workingWeaponArm(c,mounted){
@@ -193,7 +197,18 @@ function workingWeaponArm(c,mounted){
   return id?mounted.find(x=>x.id===id&&isManipulator(x)&&x.is_functional!==false):null;
 }
 export function weaponMountOperational(c,mounted){
-  return !weaponArmId(c)||Boolean(workingWeaponArm(c,mounted));
+  return (!isShield(c)&&!weaponArmId(c))||Boolean(workingWeaponArm(c,mounted));
+}
+export function shieldPower(c,mounted,efficiency){
+  const arm=workingWeaponArm(c,mounted),base=arm?.base_energy_cost??null;
+  return {base,cost:energyCost(base,efficiency),available:Boolean(arm)};
+}
+export function protectionProfile(c){
+  if(c?.kind!=='device'||c.category!=='defense'||c.subcategory!=='countermeasure')return null;
+  const stats=c.stats??{},count=Math.max(0,Math.floor(Number(stats.protection_slots)||0));
+  if(!count)return null;
+  const spentSlots=Array.from({length:count},(_,i)=>i+1).filter(i=>stats['protection_'+i+'_spent']===true);
+  return {count,spentSlots,spent:spentSlots.length,remaining:count-spentSlots.length,mode:stats.protection_mode==='damage'?'damage':'component',amount:Math.max(0,Number(stats.absorption_amount)||0)};
 }
 export function rangedMountBonus(c,mounted){
   return c?.category==='ranged'&&c.stats?.attack_bonus!=null&&Number.isFinite(Number(c.stats.attack_bonus))&&workingWeaponArm(c,mounted)?2:0;
@@ -365,6 +380,7 @@ function assignedStationTrait(component,trait,resolveName){
 }
 export function componentTraits(component,resolveName){
   const tire=flatTireProfile(component);
+  const protection=protectionProfile(component);
   const traits=(component.special_features??[]).map(traitInfo).map(f=>{
     if(f.key==='flat_tire'&&tire){
       const description=f.description.replace(/\s*Each flat tire reduces Torque(?: by [^.]+)?\./gi,'').trim();
@@ -374,6 +390,8 @@ export function componentTraits(component,resolveName){
   });
   if(tire?.flats>0)traits.push({key:'flat_tire_condition',name:'Flat Tire',polarity:'negative',
     description:`${tire.flats} of ${tire.count} tires flat. −${tire.loss} Torque (${tire.perTire} per flat tire).`});
+  if(protection)traits.push({key:'protective_layer',name:protection.mode==='damage'?'Ablative Protection':'Component Protection',polarity:protection.remaining?'positive':'negative',
+    description:protection.mode==='damage'?'When hit by an attack, sacrifice an intact layer to reduce its damage by '+protection.amount+' (minimum 0). Repair the spent layer before using it again.':'When another component would be damaged, sacrifice an intact layer instead. Regular damage to the scraphulk’s HP still applies. Each spent layer must be repaired.'});
   return traits;
 }
 export function overviewTraits(items,projects,resolveName){
@@ -384,6 +402,7 @@ export function overviewTraits(items,projects,resolveName){
       // The Overview has one combined flat-tire condition; individual losses
       // are shown in the separate wheel-pair trackers.
       if(trait.key==='flat_tire_condition')continue;
+      if(trait.key==='protective_layer')continue; // shown with persistent layer checkboxes
       const key=JSON.stringify([trait.key,trait.name,trait.description,trait.polarity]);
       if(!grouped.has(key))grouped.set(key,{...trait,sources:[]});
       grouped.get(key).sources.push({id:component.id,name:component.name});
@@ -400,7 +419,7 @@ export function overviewTraits(items,projects,resolveName){
 }
 // A positive cost is a burden; a positive capability is a benefit.
 const burdens=new Set(['weight','base_energy_cost','adjusted_energy_cost','stats.energy_cost','stats.transport_weight','stats.transport_weight_bonus','stats.vulnerability','stats.leg_damage_dc','stats.action_energy_cost']);
-const capabilities=new Set(['hp','stats.base_ac','stats.ac_bonus','stats.weight_capacity','stats.torque','stats.base_speed_ft','stats.range_ft','stats.long_range_ft','stats.area_size_ft','stats.save_dc','stats.attacks_per_activation','stats.reach_ft','stats.attack_bonus','stats.efficiency','stats.energy_capacity','stats.protected_energy','stats.operator_capacity','stats.damage_dice_count','stats.damage_die_sides','stats.damage_bonus','stats.extra_damage_dice_count','stats.extra_damage_die_sides','stats.extra_damage_bonus','stats.damage','stats.leg_stability_bonus','stats.lift','stats.vertical_speed_ft','stats.propulsion_speed_ft','stats.ground_leap_ft','stats.air_burst_ft']);
+const capabilities=new Set(['hp','stats.base_ac','stats.ac_bonus','stats.reaction_ac_bonus','stats.ranged_reaction_ac_bonus','stats.reduction_dice_count','stats.reduction_die_sides','stats.protection_slots','stats.absorption_amount','stats.weight_capacity','stats.torque','stats.base_speed_ft','stats.range_ft','stats.long_range_ft','stats.area_size_ft','stats.save_dc','stats.attacks_per_activation','stats.reach_ft','stats.attack_bonus','stats.efficiency','stats.energy_capacity','stats.protected_energy','stats.operator_capacity','stats.damage_dice_count','stats.damage_die_sides','stats.damage_bonus','stats.extra_damage_dice_count','stats.extra_damage_die_sides','stats.extra_damage_bonus','stats.damage','stats.leg_stability_bonus','stats.lift','stats.vertical_speed_ft','stats.propulsion_speed_ft','stats.ground_leap_ft','stats.air_burst_ft']);
 export function valuePolarity(path,value){
   if(typeof value!=='number'||!Number.isFinite(value)||value===0)return 'neutral';
   if(burdens.has(path))return value>0?'negative':'positive';

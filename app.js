@@ -1,4 +1,4 @@
-import {categoryInfo,labelize,subcategoryLabel,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,operationalMountedComponents,flatTireProfile,flatTireRepairProjects,componentTraits,overviewTraits,missingWorkMaterials,resourceList,hitLocationTable,hitRange,visibleRepairProjects,legDamageCheckText,balloonProfile,configurationOptions,mountConfiguration,isManipulator,isWeapon,weaponArmId,meleeAttackPower,availableWeaponArms,weaponMountOperational,rangedMountBonus,weaponAttackBonus,rangedAttackPower} from './model.js?v=ranged-catalogue-20270101';
+import {categoryInfo,labelize,subcategoryLabel,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,operationalMountedComponents,flatTireProfile,flatTireRepairProjects,componentTraits,overviewTraits,missingWorkMaterials,resourceList,hitLocationTable,hitRange,visibleRepairProjects,legDamageCheckText,balloonProfile,configurationOptions,mountConfiguration,isManipulator,isWeapon,isShield,isArmAttachment,shieldPower,protectionProfile,weaponArmId,meleeAttackPower,availableWeaponArms,weaponMountOperational,rangedMountBonus,weaponAttackBonus,rangedAttackPower} from './model.js?v=defense-catalogue-20270101';
 
 const SUPABASE_URL='https://ldvphdtvuwemmnolnsjy.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY='sb_publishable_KX1j-PNq_AylKzphq_YCUQ_uzAHvJMR';
@@ -142,7 +142,7 @@ function attachedDamage(item){
  return S.items.filter(x=>x.state==='attached'&&x.parent_component_id===item.id).flatMap(x=>cardPresentation(x,S.projects,S.items).damageNames.map(name=>cName(x)+': '+name));
 }
 function weaponOnArm(armId){
- return S.items.find(item=>item.state==='installed'&&isWeapon(item.definition)&&weaponArmId(effectiveItem(item))===armId);
+ return S.items.find(item=>item.state==='installed'&&isArmAttachment(item.definition)&&weaponArmId(effectiveItem(item))===armId);
 }
 function armMountName(id){
  const arm=perItem(id);
@@ -152,21 +152,21 @@ function armMountName(id){
 }
 function weaponMountName(c){
  const id=weaponArmId(c);
- return id?armMountName(id):'Chassis';
+ return id?armMountName(id):isShield(c)?'Arm required':'Chassis';
 }
 function renderWeaponInstall(item,c,o){
  const arms=availableWeaponArms(S.items,S.projects);
- const disabled=c.is_functional===false?' disabled':'',melee=c.category==='melee';
+ const disabled=c.is_functional===false?' disabled':'',melee=c.category==='melee',shield=isShield(c);
  const hasAttack=c.stats.attack_bonus!=null&&Number.isFinite(Number(c.stats.attack_bonus));
  const chassisLabel=melee?'Chassis — requires a 10 ft. charge':'Chassis — ⚡ '+(rangedAttackPower({...c,stats:{...c.stats,arm_component_id:null}},[],o.efficiency).cost??'—')+' Energy';
- return `<form id="weapon-install-form" class="form" data-component="${esc(item.id)}" style="width:100%"><label>Mounting location<select name="mount" required${disabled}><option value="">Choose where to mount this weapon</option><option value="chassis">${esc(chassisLabel)}</option>${arms.map(a=>{
-   const cost=melee?energyCost(a.base_energy_cost,o.efficiency):rangedAttackPower({...c,stats:{...c.stats,arm_component_id:a.id}},[a],o.efficiency).cost;
-   return `<option value="${esc(a.id)}">${esc(armMountName(a.id)+' — ⚡ '+(cost??'—')+' Energy'+(!melee&&hasAttack?' · +2 to hit':''))}</option>`;
+ return `<form id="weapon-install-form" class="form" data-component="${esc(item.id)}" style="width:100%"><label>Mounting location<select name="mount" required${disabled}><option value="">${shield?'Choose an available arm':'Choose where to mount this weapon'}</option>${shield?'':`<option value="chassis">${esc(chassisLabel)}</option>`}${arms.map(a=>{
+   const cost=melee||shield?energyCost(a.base_energy_cost,o.efficiency):rangedAttackPower({...c,stats:{...c.stats,arm_component_id:a.id}},[a],o.efficiency).cost;
+   return `<option value="${esc(a.id)}">${esc(armMountName(a.id)+' — ⚡ '+(cost??'—')+' Energy'+(!melee&&!shield&&hasAttack?' · +2 to hit':''))}</option>`;
  }).join('')}</select></label><button type="submit" class="btn full"${disabled}>Install on Scraphulk</button></form>`;
 }
 function itemCard(item,hit=null){
  const c=effectiveItem(item),cat=categoryInfo[c.category]??['Component','◇'],image=c.image_url?getImage(c.image_url):null;
- const sub=subcategoryLabel(c)+(item.state==='installed'&&isWeapon(c)?' · '+weaponMountName(c):''),host=item.state==='attached'?perItem(item.parent_component_id):null,mod=c.kind==='modifier'?' · Modifier':'',count=S.items.filter(x=>x.parent_component_id===item.id).length,meta=cardPresentation(item,S.projects,S.items,c);
+ const sub=subcategoryLabel(c)+(item.state==='installed'&&isArmAttachment(c)?' · '+weaponMountName(c):''),host=item.state==='attached'?perItem(item.parent_component_id):null,mod=c.kind==='modifier'?' · Modifier':'',count=S.items.filter(x=>x.parent_component_id===item.id).length,meta=cardPresentation(item,S.projects,S.items,c);
  const damages=[...meta.damageNames,...attachedDamage(item),legDamageCheckText(item,S.items,S.projects)].filter(Boolean);
  const operators=componentOperatorNames(item,c);
  return `<button type="button" class="component-card category-${esc(c.category)}" data-action="open" data-id="${esc(item.id)}"><span class="thumb">${image?`<img src="${esc(image)}" alt="">`:esc(cat[1])}</span><span><span class="name">${hit?`<span class="hit-number" title="Hit location ${esc(hitRange(hit.first,hit.last))}${hit.vulnerability>0?' · +'+esc(hit.vulnerability)+' Vulnerability':''}">${esc(hitRange(hit.first,hit.last))}</span> `:''}${esc((meta.upgraded?'Upgraded ':'')+c.name)}</span><br><span class="kind">${esc(sub+mod+(host?' · '+cName(host):''))}${count?' · '+count+' attached':''}</span><br>${operators!==null?operatorAssignment(operators):''}<span class="meta">${esc(statSummary(c))} · ${conditionText(meta)}</span>${damages.length?`<span class="component-damage value-negative">${esc(damages.join(' · '))}</span>`:''}</span><span class="arrow" aria-hidden="true">›</span></button>`
@@ -190,6 +190,12 @@ function balloonCheckboxes(c,title=''){
  const b=balloonProfile(c);if(!b)return '';
  return `<div class="tire-check-group"><div class="tire-check-head">${title?`<strong>${esc(title)}</strong>`:''}<span class="${b.ruptured?'value-negative':'muted'}">${b.ruptured} / ${b.count} ruptured · ${b.lift} / ${b.nominalLift} Lift</span></div>
  <div class="tire-checks">${Array.from({length:b.count},(_,i)=>i+1).map(index=>`<label class="tire-check${b.rupturedSlots.includes(index)?' is-flat':''}${canEngineer()?'':' is-readonly'}"><input type="checkbox" data-balloon-rupture="${esc(c.id)}" data-balloon-index="${index}" aria-label="${esc((title||c.name)+' balloon '+index+' ruptured')}" ${b.rupturedSlots.includes(index)?'checked':''}${canEngineer()?'':' disabled'}><span>Balloon ${index}</span></label>`).join('')}</div></div>`;
+}
+function protectiveCheckboxes(c,title=''){
+ const p=protectionProfile(c);if(!p)return '';
+ const label=p.mode==='damage'?'Ablative Layer':'Protective Layer';
+ const checks=Array.from({length:p.count},(_,i)=>i+1).map(index=>`<label class="tire-check${p.spentSlots.includes(index)?' is-flat':''}${canEngineer()?'':' is-readonly'}"><input type="checkbox" data-protective-damage="${esc(c.id)}" data-layer-index="${index}" aria-label="${esc((title||c.name)+' layer '+index+' spent')}" ${p.spentSlots.includes(index)?'checked':''}${canEngineer()?'':' disabled'}><span>${label}${p.count>1?' '+index:''}</span></label>`).join('');
+ return `<div class="tire-check-group"><div class="tire-check-head">${title?`<strong>${esc(title)}</strong>`:''}<span class="${p.spent?'value-negative':'muted'}">${p.remaining} / ${p.count} ready${p.mode==='damage'?' · '+p.amount+' damage absorbed':''}</span></div><div class="tire-checks">${checks}</div></div>`;
 }
 function statBlockTraits(){
  const traits=overviewTraits(S.items,S.projects,assignedOperatorName);
@@ -215,6 +221,8 @@ function statBlockTraits(){
  });
  const otherTires=tireComponents.filter(c=>!tracked.has(c.id));
  if(otherTires.length)rows.push(`<article class="hulk-trait"><p><strong class="hulk-trait-name">Tire condition.</strong></p>${otherTires.map(c=>tireCheckboxes(c,tireName(c))).join('')}</article>`);
+ const protective=mounted.filter(c=>protectionProfile(c));
+ for(const c of protective){const p=protectionProfile(c),trait=componentTraits(c).find(t=>t.key==='protective_layer');rows.push(`<article class="hulk-trait ${p.remaining?'positive':'negative'}"><p><strong class="hulk-trait-name">${esc(c.name)}.</strong> ${esc(trait?.description??'')}</p>${protectiveCheckboxes(c)}</article>`);}
  const balloons=mounted.filter(c=>balloonProfile(c));
  if(balloons.length)rows.push(`<article class="hulk-trait"><p><strong class="hulk-trait-name">Balloon condition.</strong> If hit, mark one intact balloon as ruptured. Insufficient Lift causes a fall if airborne.</p>${balloons.map((c,i)=>balloonCheckboxes(c,c.name+(balloons.length>1?' #'+(i+1):''))).join('')}</article>`);
  return `<section class="hulk-traits"><h2>Traits</h2><div class="hulk-trait-list">${rows.join('')||'<p class="muted">No active component traits.</p>'}</div></section>`;
@@ -255,8 +263,17 @@ function weaponActionProfile(c,mounted){
  const secondary=extraDamage(s),secondaryType=String(s.extra_damage_type??'').trim().toLowerCase();
  const hitDamage=[dice==null?null:dice+(damageType?' '+damageType:'')+' damage',secondary==null?null:secondary+(secondaryType?' '+secondaryType:'')+' damage'].filter(Boolean);
  const description=typeof s.action_description==='string'?s.action_description.trim():'';
- const charge=c.category==='melee'&&!weaponArmId(c)?'Requires at least 10 ft. of movement directly toward the target before attacking.':'';
+ const charge=c.category==='melee'&&!weaponArmId(c)?'Requires at least 10 ft. of movement directly toward the target before attacking. This counts as a ramming attack.':'';
  return {type,details:(attacks>1?'Make '+attacks+' separate attacks per activation: ':'')+hitBonus+' to hit, '+distance+', '+target+'.',damage:hitDamage.length?hitDamage.join(' plus ')+(attacks>1?' per hit.':'.'):null,afterHit:[description,charge].filter(Boolean).join(' ')};
+}
+function defenseActionText(c){
+ const s=c.stats??{};
+ if(isShield(c)){
+  const bonus=Math.max(0,n(s.reaction_ac_bonus)),ranged=s.ranged_reaction_ac_bonus==null?null:Math.max(0,n(s.ranged_reaction_ac_bonus));
+  return 'When an attack hits, but before damage is rolled, use the linked operator’s reaction to gain +'+bonus+' AC against that attack'+(ranged!=null?' (+'+ranged+' AC instead against ranged attacks)':'')+'.'+(s.spell_save_advantage?' Alternatively, before rolling a saving throw against a magical attack, use the reaction to gain advantage on that saving throw.':'')+' Costs the mounted arm’s adjusted Energy Cost. Shield AC bonuses do not stack; use the highest bonus.';
+ }
+ if(s.reduction_dice_count!=null)return 'When the scraphulk would take damage, use the linked operator’s reaction to reduce the incoming damage by '+Math.max(0,n(s.reduction_dice_count))+'d'+Math.max(0,n(s.reduction_die_sides))+' (minimum 0).';
+ return String(s.action_description??'').trim();
 }
 function actionProfileHTML(a){
  return a.custom?esc(a.custom):`<em>${esc(a.type)}:</em> ${esc(a.details)}${a.damage?' <em>Hit:</em> '+esc(a.damage):''}${a.afterHit?' '+esc(a.afterHit):''}`;
@@ -287,14 +304,14 @@ function overviewActions(items,projects){
  const flight=computeOverview(items,projects);
  // A weapon takes the place of its arm's activation, rather than listing an
  // additional arm action or charging the arm separately.
- const armed=new Set(physical.filter(isWeapon).map(weaponArmId).filter(Boolean));
+ const armed=new Set(physical.filter(isArmAttachment).map(weaponArmId).filter(Boolean));
  const weapons=mounted.filter(c=>c.is_functional!==false&&(!isManipulator(c)||!armed.has(c.id))&&
-   (!isWeapon(c)||weaponMountOperational(c,mounted))&&
+   (!isArmAttachment(c)||weaponMountOperational(c,mounted))&&
    (['melee','ranged'].includes(c.category)||typeof c.stats.action_description==='string'&&c.stats.action_description.trim()));
  const actions=weapons.map(c=>{
    const s=c.stats,name=String(s.action_name??c.name);
    const meleePower=c.category==='melee'?meleeAttackPower(c,mounted,efficiency):null;
-   const result={id:c.id,name,cost:meleePower?meleePower.cost:c.category==='ranged'?rangedAttackPower(c,physical,efficiency).cost:energyCost(s.action_energy_cost??c.base_energy_cost,efficiency)};
+   const result={id:c.id,name,reaction:s.activation_type==='reaction'||isShield(c),cost:isShield(c)?shieldPower(c,mounted,efficiency).cost:meleePower?meleePower.cost:c.category==='ranged'?rangedAttackPower(c,physical,efficiency).cost:energyCost(s.action_energy_cost??c.base_energy_cost,efficiency)};
    if(c.subcategory==='propellers'&&s.propulsion_speed_ft!=null){
      return {...result,custom:propellerActionText(c,true,flight)};
    }
@@ -302,6 +319,7 @@ function overviewActions(items,projects){
      return {...result,custom:combustionActionText(c,true,flight)};
    }
    if(isWeapon(c))return {...result,...weaponActionProfile(c,mounted)};
+   if(c.category==='defense')return {...result,custom:defenseActionText(c)};
    if(typeof s.action_description==='string'&&s.action_description.trim())return {...result,custom:s.action_description.trim()};
    return {...result,custom:String(s.action_description??'')};
  });
@@ -314,11 +332,12 @@ function overviewActions(items,projects){
 }
 function statBlockActions(){
  const actions=overviewActions(S.items,S.projects);
- const rows=actions.map(a=>{
+ const renderRow=a=>{
    const energy=`<strong class="value-negative" style="white-space:nowrap" title="Adjusted Energy cost" aria-label="${a.cost==null?'Unconfigured':esc(a.cost)} Energy">⚡︎ ${esc(a.cost??'—')}</strong>`;
    return `<article class="hulk-trait"><p>${energy} <strong><em>${esc(a.name)}.</em></strong> ${actionProfileHTML(a)}</p>${operatorAssignment(functionOperatorNames(actionControlTarget(a)))}</article>`;
- });
- return `<section class="hulk-traits hulk-actions"><h2>Actions</h2><p class="muted small">Each linked operator may use their action to activate a component at its listed Energy Cost.</p><div class="hulk-trait-list">${rows.join('')||'<p class="muted">No mounted attack or action components.</p>'}</div></section>`;
+ };
+ const rows=actions.filter(a=>!a.reaction).map(renderRow),reactions=actions.filter(a=>a.reaction).map(renderRow);
+ return `<section class="hulk-traits hulk-actions"><h2>Actions</h2><p class="muted small">Each linked operator may use their action to activate a component at its listed Energy Cost.</p><div class="hulk-trait-list">${rows.join('')||'<p class="muted">No mounted attack or action components.</p>'}</div></section>${reactions.length?`<section class="hulk-traits hulk-actions"><h2>Reactions</h2><p class="muted small">Each linked operator may use their reaction at the listed Energy Cost.</p><div class="hulk-trait-list">${reactions.join('')}</div></section>`:''}`;
 }
 function hulkCore(label,value,tone='neutral',cost=null,baseCost=null,note='',operators=null){
  const energy=cost==null?'':` <span class="value-negative" style="white-space:nowrap" title="${baseCost==null?'Energy required for the displayed action':'Movement energy: '+esc(baseCost)+' base − engine efficiency (minimum 1)'}" aria-label="${esc(cost)} Energy per Movement action">⚡︎ ${esc(cost)}</span>`;
@@ -401,7 +420,7 @@ function renderStation(){
    if(o.hasLiftSystems&&o.hasGroundLocomotion)actions.push({id:'vertical-movement',name:'Vertical Movement',cost:o.verticalEnergy,custom:verticalActionText(o)});
  }
  const modifierHosts=[seat.id,...S.items.filter(x=>x.state==='installed'&&(links.includes(x.id)||(links.includes('movement')&&x.definition?.category==='movement'))).map(x=>x.id)];
- return header+`<article class="hulk-statblock station-statblock"><header class="hulk-statblock-header"><div><h2>${esc(S.member.display_name)}</h2><p>${esc(c.name)}</p>${other.length?'<p class="muted">Shared with '+esc(other.map(stationOperatorName).join(', '))+'</p>':''}</div>${btn('Manage Station','open',seat.id,'secondary small')}</header><dl class="hulk-core">${hulkCore('Operators',functional?(seat.operator_ids??[]).length+' / '+(c.stats.operator_capacity??1):'0 / 0')}${hulkCore('HP','+'+(functional?c.hp:0),'positive')}${hulkCore('Weight',c.weight,'negative')}</dl>${!functional?'<div class="notice error">Station is inoperable.</div>':''}${traits.length?`<section class="hulk-traits"><h2>Station traits</h2>${traits.map(t=>traitCard(t)).join('')}</section>`:''}<section class="hulk-traits hulk-actions"><h2>Actions</h2>${functional&&actions.length?actions.map(stationActionRow).join(''):'<p class="muted">No available connected actions. Open Manage Station to link installed components.</p>'}</section>${attachedModifierCards(modifierHosts)}</article>`;
+ return header+`<article class="hulk-statblock station-statblock"><header class="hulk-statblock-header"><div><h2>${esc(S.member.display_name)}</h2><p>${esc(c.name)}</p>${other.length?'<p class="muted">Shared with '+esc(other.map(stationOperatorName).join(', '))+'</p>':''}</div>${btn('Manage Station','open',seat.id,'secondary small')}</header><dl class="hulk-core">${hulkCore('Operators',functional?(seat.operator_ids??[]).length+' / '+(c.stats.operator_capacity??1):'0 / 0')}${hulkCore('HP','+'+(functional?c.hp:0),'positive')}${hulkCore('Weight',c.weight,'negative')}</dl>${!functional?'<div class="notice error">Station is inoperable.</div>':''}${traits.length?`<section class="hulk-traits"><h2>Station traits</h2>${traits.map(t=>traitCard(t)).join('')}</section>`:''}<section class="hulk-traits hulk-actions"><h2>Actions</h2>${functional&&actions.some(a=>!a.reaction)?actions.filter(a=>!a.reaction).map(stationActionRow).join(''):'<p class="muted">No available connected actions. Open Manage Station to link installed components.</p>'}</section>${functional&&actions.some(a=>a.reaction)?`<section class="hulk-traits hulk-actions"><h2>Reactions</h2>${actions.filter(a=>a.reaction).map(stationActionRow).join('')}</section>`:''}${attachedModifierCards(modifierHosts)}</article>`;
 }
 
 function renderHitLocations(installed){
@@ -693,6 +712,8 @@ function renderDetail(){
  const damageItem=isDM()&&!blueprint&&c.kind!=='modifier'&&['storage','workshop','installed','unclaimed'].includes(item.state)?item:null;
  const workHeading=item.state==='building'?'Construction':repairProjects.length&&workProjects.some(p=>p.action_type==='upgrade')?'Repairs & upgrades':repairProjects.length?'Repairs':'Upgrades';
  const isModifier=c.kind==='modifier', stats=[salvageStat('Weight',c.weight,meta,['weight'],valuePolarity('weight',c.weight)),salvageStat('HP',`+${c.hp}`,meta,['hp'],valuePolarity('hp',c.hp))];
+ const mountedShieldPower=!previews&&item.state==='installed'&&isShield(c)?shieldPower(c,operationalMountedComponents(mountedComponents(S.items,S.projects)),o.efficiency):null;
+ if(isShield(c))stats.push(salvageStat('Energy Cost',mountedShieldPower?String(mountedShieldPower.base??'—')+' ('+String(mountedShieldPower.cost??'—')+')':'Arm',meta,[],mountedShieldPower?'negative':'neutral'));
  const mountedWeaponPower=!previews&&item.state==='installed'&&c.kind==='device'&&c.category==='ranged'&&weaponArmId(c)?rangedAttackPower(c,mountedComponents(S.items,S.projects),o.efficiency):null;
  if(c.base_energy_cost!=null||mountedWeaponPower||c.category==='ranged'&&s.action_energy_cost!=null){
    const mounted=!previews&&effectiveState(item)==='installed';
@@ -701,17 +722,17 @@ function renderDetail(){
    stats.push(salvageStat(mountedWeaponPower?'Energy Cost (Weapon + Arm)':'Energy Cost',cost,meta,['base_energy_cost','stats.action_energy_cost'],valuePolarity('base_energy_cost',base)));
  }
  const tire=flatTireProfile(c);
- const balloon=balloonProfile(c);
+ const balloon=balloonProfile(c),protection=protectionProfile(c);
  const configOptions=configurationOptions(c),configured=!previews&&item.state==='installed'&&configOptions.length>0,config=mountConfiguration(c);
- if(!previews&&item.state==='installed'&&isWeapon(c))stats.push(salvageStat('Mounted On',weaponMountName(c),meta,[],'neutral'));
+ if(!previews&&item.state==='installed'&&isArmAttachment(c))stats.push(salvageStat('Mounted On',weaponMountName(c),meta,[],'neutral'));
  if(configured){stats.push(salvageStat('Configuration',config.label,meta,[],'neutral'));if(c.subcategory==='propellers'&&config.value==='top')stats.push(salvageStat('Base Vertical Speed','5 ft.',meta,[],'positive'));}
- const statLabels={lift:'Lift',vertical_speed_ft:'Base Vertical Speed',propulsion_speed_ft:'Propulsion Speed',ground_leap_ft:'Ground Leap',air_burst_ft:'Horizontal Thrust',balloon_count:'Balloons',weight_capacity:'Capacity',base_ac:'Base AC',torque:'Torque',base_speed_ft:'Base Speed',range_ft:'Range',long_range_ft:'Long Range',area_size_ft:'Area Size',area_shape:'Area Shape',save_dc:'Save DC',save_ability:'Save Ability',attacks_per_activation:'Attacks per Activation',reach_ft:'Reach',attack_bonus:'Attack',efficiency:'Efficiency',energy_capacity:'Battery Capacity',protected_energy:'Protected Energy',operator_capacity:'Operators',occupant_size:'Occupant size',ac_bonus:'AC Bonus',tire_count:'Tires',vulnerability:'Vulnerability',leg_damage_dc:'Damage Check DC',leg_stability_bonus:'Stability Bonus'};
+ const statLabels={reaction_ac_bonus:'Reaction AC Bonus',ranged_reaction_ac_bonus:'Ranged Reaction AC Bonus',reduction_dice_count:'Reduction Dice',reduction_die_sides:'Reduction Die Size',protection_slots:'Protective Layers',absorption_amount:'Damage Absorbed',lift:'Lift',vertical_speed_ft:'Base Vertical Speed',propulsion_speed_ft:'Propulsion Speed',ground_leap_ft:'Ground Leap',air_burst_ft:'Horizontal Thrust',balloon_count:'Balloons',weight_capacity:'Capacity',base_ac:'Base AC',torque:'Torque',base_speed_ft:'Base Speed',range_ft:'Range',long_range_ft:'Long Range',area_size_ft:'Area Size',area_shape:'Area Shape',save_dc:'Save DC',save_ability:'Save Ability',attacks_per_activation:'Attacks per Activation',reach_ft:'Reach',attack_bonus:'Attack',efficiency:'Efficiency',energy_capacity:'Battery Capacity',protected_energy:'Protected Energy',operator_capacity:'Operators',occupant_size:'Occupant size',ac_bonus:'AC Bonus',tire_count:'Tires',vulnerability:'Vulnerability',leg_damage_dc:'Damage Check DC',leg_stability_bonus:'Stability Bonus'};
  for(const [k,v] of Object.entries(s)){
    if(k==='mount_configuration'||k==='arm_component_id'||(configured&&c.subcategory==='combustion'&&(config.value==='rear'&&k==='ground_leap_ft'||config.value==='bottom'&&k==='air_burst_ft')))continue;
    if(configured&&c.subcategory==='propellers'&&config.value==='top'&&k==='propulsion_speed_ft'){stats.push(salvageStat('Powered Lift',v,meta,['stats.propulsion_speed_ft'],valuePolarity('stats.propulsion_speed_ft',v)));continue;}
-   if(/^balloon_\d+_ruptured$/.test(k)||['damage_dice_count','damage_die_sides','damage_bonus','extra_damage_type','extra_damage_dice_count','extra_damage_die_sides','extra_damage_bonus','extra_damage_enabled','minimum_weight','flat_tires','flat_tire_slots','flat_tire_torque_loss','action_name','action_description','action_energy_cost','save_success'].includes(k)||v==null||typeof v==='object')continue;
+   if(/^balloon_\d+_ruptured$/.test(k)||/^protection_\d+_spent$/.test(k)||['spell_save_advantage','protection_mode','activation_type'].includes(k)||['damage_dice_count','damage_die_sides','damage_bonus','extra_damage_type','extra_damage_dice_count','extra_damage_die_sides','extra_damage_bonus','extra_damage_enabled','minimum_weight','flat_tires','flat_tire_slots','flat_tire_torque_loss','action_name','action_description','action_energy_cost','save_success'].includes(k)||v==null||typeof v==='object')continue;
    const mountBonus=!previews&&item.state==='installed'&&k==='attack_bonus'?rangedMountBonus(c,operationalMountedComponents(mountedComponents(S.items,S.projects))):0;
-   const display=mountBonus?(n(v)+mountBonus>=0?'+':'')+(n(v)+mountBonus)+' (+'+mountBonus+' mount)':k==='lift'&&balloon?.loss?balloon.lift+' / '+v:k==='torque'&&tire?.loss?Math.max(0,n(v)-tire.loss)+' / '+v:k.endsWith('_ft')?v+' ft.':(['attack_bonus','ac_bonus','vulnerability','leg_stability_bonus'].includes(k)&&v>=0?'+'+v:typeof v==='string'?labelize(v):v);
+   const display=mountBonus?(n(v)+mountBonus>=0?'+':'')+(n(v)+mountBonus)+' (+'+mountBonus+' mount)':k==='lift'&&balloon?.loss?balloon.lift+' / '+v:k==='torque'&&tire?.loss?Math.max(0,n(v)-tire.loss)+' / '+v:k.endsWith('_ft')?v+' ft.':(['attack_bonus','ac_bonus','reaction_ac_bonus','ranged_reaction_ac_bonus','vulnerability','leg_stability_bonus'].includes(k)&&v>=0?'+'+v:typeof v==='string'?labelize(v):v);
    stats.push(salvageStat(k==='lift'&&balloon?.loss?'Lift (current / base)':k==='torque'&&tire?.loss?'Torque (current / base)':statLabels[k]??labelize(k),display,meta,['stats.'+k],(k==='torque'&&tire?.loss||k==='lift'&&balloon?.loss)?'negative':valuePolarity('stats.'+k,mountBonus?n(v)+mountBonus:v)));
  }
  if(s.damage_dice_count!=null)stats.push(salvageStat('Damage',damageString(s),meta,['stats.damage_dice_count','stats.damage_die_sides','stats.damage_bonus'],valuePolarity('stats.damage',s.damage_dice_count)));
@@ -731,13 +752,13 @@ function renderDetail(){
  else if(item.state==='storage')actions=btn('Send to Workshop','move',item.id,'','data-destination="workshop"');
  else if(item.state==='installed'){
   const mountedWeapon=isManipulator(c)?weaponOnArm(item.id):null;
-  const blocked=mountedWeapon?' disabled title="Remove the mounted weapon first."':'';
+  const blocked=mountedWeapon?' disabled title="Remove the mounted '+(isShield(mountedWeapon.definition)?'shield':'weapon')+' first."':'';
   actions=btn('Send to Workshop','move',item.id,'secondary','data-destination="workshop"'+blocked)+btn('Send to Storage','move',item.id,'secondary','data-destination="storage"'+blocked);
  }
  else if(item.state==='attached'&&canEditModifiers(host))actions=btn('Remove from Component','remove-modifier',item.id,'','data-destination="workshop"')+btn('Remove to Storage','remove-modifier',item.id,'secondary','data-destination="storage"');
  else if(item.state==='workshop'){
   if(!isModifier&&c.subcategory!=='operator_station'){
-   if(isWeapon(c))actions=renderWeaponInstall(item,c,o);
+   if(isArmAttachment(c))actions=renderWeaponInstall(item,c,o);
    else if(configOptions.length)actions=`<form id="configuration-install-form" class="form" data-component="${esc(item.id)}" style="width:100%"><label>Configuration<select name="configuration" required ${c.is_functional===false?'disabled':''}><option value="">Choose mounting configuration</option>${configOptions.map(option=>`<option value="${esc(option.value)}">${esc(option.label+' — '+option.description)}</option>`).join('')}</select></label><button type="submit" class="btn full" ${c.is_functional===false?'disabled':''}>Install on Scraphulk</button></form>`;
    else actions=btn('Install on Scraphulk','move',item.id,'','data-destination="installed"'+(c.is_functional===false?' disabled':''));
  }
@@ -749,18 +770,19 @@ function renderDetail(){
  <header class="salvage-heading">${host?`<div class="modifier-back">${btn('← Back to component','back-to-component',host.id,'secondary small')}<span class="muted small">${esc(cName(host))} · Modifier ${n(item.modifier_slot)}</span></div>`:''}<h2>${esc(title)}</h2><div class="salvage-state">${esc(meta.location)} <span class="status-dash">–</span> ${conditionText(meta)}</div><div class="detail-label">${esc(cat[0]+' · '+subcategoryLabel(c)+(isModifier?' · Modifier':''))}</div></header>
  ${item.state==='salvaged'?'<p class="salvage-destroyed">This component has been permanently destroyed and can no longer be used or collected.</p>':`<div class="detail-info salvage-stats">${stats.join('')}</div>
  ${mountedWeaponPower?`<p class="muted small">Energy Cost: ${esc(mountedWeaponPower.weaponCost??'—')} weapon (half of ${esc(mountedWeaponPower.weaponBase??'—')}, rounded up) + ${esc(mountedWeaponPower.armBase??'—')} arm; engine efficiency applied once.</p>`:''}
- ${!previews&&item.state==='installed'&&isWeapon(c)&&weaponArmId(c)&&!weaponMountOperational(c,mountedComponents(S.items,S.projects))?'<p class="notice error">Mounted arm is inoperable or unavailable. This weapon cannot be used.</p>':''}
+ ${!previews&&item.state==='installed'&&isArmAttachment(c)&&!weaponMountOperational(c,mountedComponents(S.items,S.projects))?'<p class="notice error">Mounted arm is inoperable or unavailable. This '+(isShield(c)?'shield':'weapon')+' cannot be used.</p>':''}
  ${!blueprint&&!meta.building&&meta.inoperable?`<div class="notice error" role="status"><strong>Inoperable.</strong> ${!previews&&effectiveState(item)==='installed'?'Contributes only weight while mounted.':'Complete the required repairs before mounting or attaching this component.'}</div>`:meta.repairs.length?'<div class="notice error" role="status">Limited performance until the required repairs are complete.</div>':''}
  ${!previews&&effectiveState(item)==='installed'&&c.category==='movement'&&c.base_energy_cost!=null?(balloon?'<p class="muted small">Vertical Movement costs 1 Energy per functional balloon component, unaffected by engine efficiency.</p>':c.subcategory==='propellers'?(config.value==='top'?'<p class="muted small">Powered Lift requires activation each round. A top-mounted propeller provides no horizontal thrust.</p>':'<p class="muted small">Rear-mounted propellers provide horizontal movement only while airborne.</p>'):c.subcategory==='combustion'?'<p class="muted small">Combustion provides a separate burst movement action, not regular Movement or Lift.</p>':'<p class="muted small">Movement uses the combined energy cost shown on the Overview.</p>'):''}
  ${!previews&&item.state==='installed'&&legDamageCheckText(item,S.items,S.projects)?'<p class="notice error">'+esc(legDamageCheckText(item,S.items,S.projects))+'</p>':''}
- ${rangedProfile?`<section class="salvage-traits"><h3>Action</h3><article class="hulk-trait"><p><strong>⚡︎ ${esc(rangedBase??'—')}${!previews&&effectiveState(item)==='installed'?' ('+esc(energyCost(rangedBase,o.efficiency)??'—')+')':''} ${esc(s.action_name??c.name)}.</strong> ${actionProfileHTML(rangedProfile)}</p></article></section>`:typeof s.action_description==='string'&&s.action_description.trim()? `<section class="salvage-traits"><h3>Action</h3><article class="hulk-trait"><p><strong>⚡︎ ${esc(s.action_energy_cost??c.base_energy_cost??'—')}${!previews&&effectiveState(item)==='installed'?' ('+esc(energyCost(s.action_energy_cost??c.base_energy_cost,o.efficiency)??'—')+')':''} ${esc(s.action_name??c.name)}.</strong> ${esc(c.subcategory==='combustion'?combustionActionText(c,configured):c.subcategory==='propellers'?propellerActionText(c,configured):s.action_description)}</p></article></section>`:''}
+ ${c.category==='defense'&&typeof s.action_description==='string'&&s.action_description.trim()?`<section class="salvage-traits"><h3>${s.activation_type==='reaction'||isShield(c)?'Reaction':'Action'}</h3><article class="hulk-trait"><p><strong>⚡︎ ${esc(isShield(c)?mountedShieldPower?String(mountedShieldPower.base??'—')+' ('+String(mountedShieldPower.cost??'—')+')':'Arm':String(c.base_energy_cost??'—')+(!previews&&item.state==='installed'?' ('+String(energyCost(c.base_energy_cost,o.efficiency)??'—')+')':''))} ${esc(c.name)}.</strong> ${esc(defenseActionText(c))}</p></article></section>`:rangedProfile?`<section class="salvage-traits"><h3>Action</h3><article class="hulk-trait"><p><strong>⚡︎ ${esc(rangedBase??'—')}${!previews&&effectiveState(item)==='installed'?' ('+esc(energyCost(rangedBase,o.efficiency)??'—')+')':''} ${esc(s.action_name??c.name)}.</strong> ${actionProfileHTML(rangedProfile)}</p></article></section>`:typeof s.action_description==='string'&&s.action_description.trim()? `<section class="salvage-traits"><h3>Action</h3><article class="hulk-trait"><p><strong>⚡︎ ${esc(s.action_energy_cost??c.base_energy_cost??'—')}${!previews&&effectiveState(item)==='installed'?' ('+esc(energyCost(s.action_energy_cost??c.base_energy_cost,o.efficiency)??'—')+')':''} ${esc(s.action_name??c.name)}.</strong> ${esc(c.subcategory==='combustion'?combustionActionText(c,configured):c.subcategory==='propellers'?propellerActionText(c,configured):s.action_description)}</p></article></section>`:''}
  ${renderTraits(c,meta)}
  ${host&&!canEditModifiers(host)?'<p class="muted small">Modifiers can only be changed in the Workshop.</p>':''}
  ${isModifier?`<div class="modifier-compatibility"><strong>Compatible with:</strong> ${esc(modifierCompatibilityText(c))}${['storage','workshop'].includes(item.state)&&!previews?'<p class="muted small">Attach using an empty Modifier slot on a compatible component.</p>':''}</div>`:''}
  ${previews&&item.state==='unclaimed'?salvageBundleView(item):''}
  ${flatTireTracker(c,item,previews)}
  ${balloon&&!previews&&item.state==='installed'?'<section class="tire-tracker"><h3>Balloon ruptures</h3>'+balloonCheckboxes(c)+'</section>':''}
- ${!previews&&item.state==='installed'&&isManipulator(c)?`<section class="panel"><h3>Mounted Weapon</h3>${weaponOnArm(item.id)?`<p>${esc(cName(weaponOnArm(item.id)))}</p>${btn('View weapon','open',weaponOnArm(item.id).id,'secondary small')}<p class="muted small">Remove the weapon before moving this arm.</p>`:'<p class="muted">Empty</p>'}</section>`:''}
+ ${protection&&!previews&&item.state==='installed'?'<section class="tire-tracker"><h3>Protective layers</h3>'+protectiveCheckboxes(c)+'</section>':''}
+ ${!previews&&item.state==='installed'&&isManipulator(c)?`<section class="panel"><h3>Mounted Weapon or Shield</h3>${weaponOnArm(item.id)?`<p>${esc(cName(weaponOnArm(item.id)))}</p>${btn(isShield(weaponOnArm(item.id).definition)?'View shield':'View weapon','open',weaponOnArm(item.id).id,'secondary small')}<p class="muted small">Remove the ${isShield(weaponOnArm(item.id).definition)?'shield':'weapon'} before moving this arm.</p>`:'<p class="muted">Empty</p>'}</section>`:''}
  ${renderModifierSlots(item,c,previews)}
  ${!previews&&c.kind==='device'&&c.subcategory==='operator_station'&&['workshop','installed'].includes(item.state)?renderStationControls(item,c):''}
  ${c.description&&!c.description.startsWith('Prototype')?`<p class="muted salvage-description">${esc(c.description)}</p>`:''}
@@ -1070,7 +1092,7 @@ document.addEventListener('submit',e=>{
  const f=e.target;if(f.id==='join-form'){e.preventDefault();const submit=f.querySelector('button');submit.disabled=true;perform(async()=>{try{await join(f)}catch(x){showJoin(niceError(x));throw x}finally{submit.disabled=false}})}
  else if(f.id==='weapon-install-form'){
    e.preventDefault();if(S.busy)return;const id=f.dataset.component,item=perItem(id),choice=String(new FormData(f).get('mount')??'');
-   if(!item||item.state!=='workshop'||!isWeapon(item.definition)||effectiveItem(item).is_functional===false||!(choice==='chassis'||availableWeaponArms(S.items,S.projects).some(a=>a.id===choice))){
+   if(!item||item.state!=='workshop'||!isArmAttachment(item.definition)||effectiveItem(item).is_functional===false||!((choice==='chassis'&&!isShield(item.definition))||availableWeaponArms(S.items,S.projects).some(a=>a.id===choice))){
      toast('Choose an available mounting location.',true);return;
    }
    perform(async()=>{
@@ -1124,6 +1146,17 @@ document.addEventListener('change',e=>{
        await refresh();
      }catch(err){input.checked=!enabled;await refresh().catch(()=>{});throw err}
      finally{document.querySelectorAll('[data-crew-permission]').forEach(x=>x.disabled=false)}
+   });return;
+ }
+ if(input.matches('[data-protective-damage]')){
+   const spent=input.checked;
+   if(S.busy||!canEngineer()){input.checked=!spent;return}
+   const id=input.dataset.protectiveDamage,index=Number(input.dataset.layerIndex);
+   document.querySelectorAll('[data-protective-damage]').forEach(x=>x.disabled=true);
+   perform(async()=>{
+     try{await rpc('set_protective_damage',{p_team:S.member.team_id,p_component:id,p_layer:index,p_spent:spent});await refresh();if(dialog.open&&S.selected===id)renderDetail();}
+     catch(err){input.checked=!spent;throw err}
+     finally{document.querySelectorAll('[data-protective-damage]').forEach(x=>x.disabled=!canEngineer())}
    });return;
  }
  if(input.matches('[data-balloon-rupture]')){
