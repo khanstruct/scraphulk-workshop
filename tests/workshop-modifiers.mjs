@@ -10,8 +10,8 @@ globalThis.window={addEventListener(){}};
 globalThis.location={hash:'',search:'',href:'https://example.test/'};
 const source=fs.readFileSync(path.join(dir,'app.js'),'utf8')
   .replace(/from '\.\/model\.js\?[^']+'/, "from '"+pathToFileURL(path.join(dir,'model.js')).href+"'")
-  .replace(/\bstart\(\);\s*$/,'export {S,renderDetail,renderOverview,renderStation,availableModifiers};');
-const {S,renderDetail,renderOverview,renderStation,availableModifiers}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+  .replace(/\bstart\(\);\s*$/,'export {S,renderDetail,renderOverview,renderStation,availableModifiers,renderInventory,renderBuildCatalogue,renderBlueprintManager};');
+const {S,renderDetail,renderOverview,renderStation,availableModifiers,renderInventory,renderBuildCatalogue,renderBlueprintManager}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
 
 const device={id:'gun-def',name:'Scrap Cannon',category:'ranged',subcategory:'cannon',kind:'device',weight:3,hp:6,base_energy_cost:6,stats:{attack_bonus:5},modifier_slots:2};
 const modDef={id:'barrel-def',name:'Extended Barrel',category:'ranged',subcategory:'cannon',kind:'modifier',weight:1,hp:1,stats:{},compatibility:{subcategories:['cannon']},modifier_effects:[]};
@@ -24,20 +24,41 @@ const seat={id:'seat',state:'installed',definition_id:stationDef.id,definition:s
 Object.assign(S,{team:{name:'Test hulk',scrap:10,oil:10,conduit_crystals:10},member:{role:'crew',display_name:'Player'},userId:'player',items:[host,attached,free,seat],projects:[],repairDefinitions:[],salvageQuotes:{}});
 for(const [tab,state,editable] of [['overview','installed',false],['station','installed',false],['storage','storage',false],['overview','workshop',false],['workshop','installed',false],['workshop','storage',false],['workshop','workshop',true]]){
  S.tab=tab;host.state=state;S.selected=host.id;renderDetail();
- assert.match(detail.innerHTML,/class="modifier-slot filled" data-action="open" data-id="barrel"/,tab+' must keep filled slots clickable');
+ assert.match(detail.innerHTML,/class="modifier-slot filled modifier-card" data-action="open" data-id="barrel"/,tab+' must keep filled slots clickable');
  const empty=detail.innerHTML.match(/<button[^>]*data-action="choose-modifier"[^>]*>/)?.[0];
  assert.ok(empty,'empty modifier slot should be visible');
  assert.equal(!empty.includes(' disabled'),editable,tab+'/'+state+' empty slot editability');
  assert.equal(availableModifiers(host).length,editable?1:0);
  S.selected=attached.id;renderDetail();
  assert.equal(detail.innerHTML.includes('data-action="remove-modifier"'),editable,tab+'/'+state+' removal editability');
- assert.match(detail.innerHTML,/Extended Barrel/);
+ assert.match(detail.innerHTML,/class="salvage-card category-ranged modifier-card"/);
+ assert.match(detail.innerHTML,/modifier-gear[^>]* aria-hidden="true">⚙<\/span> Extended Barrel/);
 }
 host.state='installed';S.tab='overview';
 assert.match(renderOverview(),/data-action="open" data-id="barrel"/,'Overview exposes attached modifier directly');
+assert.match(renderOverview(),/class="component-card category-ranged modifier-card" data-action="open" data-id="barrel"/);
+assert.match(renderOverview(),/class="component-card category-ranged" data-action="open" data-id="gun"/);
 S.tab='station';
+assert.match(renderStation(),/class="component-card category-ranged modifier-card" data-action="open" data-id="barrel"/);
 assert.match(renderStation(),/data-action="open" data-id="barrel"/,'Station exposes modifiers on connected devices directly');
-console.log('Workshop-only modifier editing and read-only card access passed.');
+S.tab='storage';host.state='storage';
+assert.match(renderInventory(),/class="component-card category-ranged modifier-card" data-action="open" data-id="other"/);
+assert.match(renderInventory(),/class="component-card category-ranged" data-action="open" data-id="gun"/);
+S.tab='workshop';host.state='workshop';free.state='workshop';
+assert.match(renderInventory(),/class="component-card category-ranged modifier-card" data-action="open" data-id="other"/);
+S.selected=host.id;S.modifierPicker={hostId:host.id,slot:2};renderDetail();
+assert.match(detail.innerHTML,/class="component-card category-ranged modifier-card" data-action="assign-modifier" data-id="other"/);
+S.modifierPicker=null;
+S.blueprints=[{...device,id:'gun-blueprint',enabled:true,required_progress:3},{...modDef,id:'barrel-blueprint',enabled:true,required_progress:3}];
+assert.match(renderBuildCatalogue(),/class="blueprint-card category-ranged modifier-card"/);
+assert.match(renderBuildCatalogue(),/class="blueprint-card category-ranged"/);
+assert.match(renderBlueprintManager(),/class="crew-row blueprint-manager-row modifier-card"/);
+assert.match(renderBlueprintManager(),/class="crew-row blueprint-manager-row"/);
+S.preview={definition:modDef,component:{...attached,state:'unclaimed',parent_component_id:null},projects:[]};renderDetail();
+assert.match(detail.innerHTML,/class="salvage-card category-ranged modifier-card"/);
+assert.match(detail.innerHTML,/Discover/);
+S.preview=null;
+console.log('Modifier cards, inventory, blueprints, discovery, picker, slot styling and editing permissions passed.');
 // Power modifier attachment and discovery rendering use the same compatible slots.
 const engineDef={id:'engine-def',slug:'prototype-engine',name:'Glittergold Gilded Gyre',kind:'device',category:'power',subcategory:'engine',weight:6,hp:15,stats:{efficiency:3},modifier_slots:1};
 const batteryDef={id:'battery-def',slug:'basic-battery',name:'Basic Battery',kind:'device',category:'power',subcategory:'energy_storage',weight:1,hp:4,stats:{energy_capacity:5},modifier_slots:1};

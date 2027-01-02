@@ -287,3 +287,46 @@
 .salvage-hero.square-power-art{aspect-ratio:1;max-height:360px;background:#201b16}.salvage-hero.square-power-art img{object-fit:contain}
 
 .salvage-hero.wide-modifier-art{aspect-ratio:2/1;max-height:270px;background:#201b16}.salvage-hero.wide-modifier-art img{object-fit:contain}
+
+/* A modifier is recognizable by blue steel and brass regardless of category.
+   Keep condition, resource and positive/negative values in their existing colors. */
+.modifier-card{
+  --modifier-surface:#2d4357;
+  --modifier-hover:#32495d;
+  --modifier-dark:#243648;
+  --modifier-border:#bd9b62;
+  --modifier-name:#f1ca88;
+  --muted:#c4d1dc;
+}
+.component-card.modifier-card,.blueprint-card.modifier-card,.crew-row.modifier-card,.modifier-slot.filled.modifier-card{
+  background:var(--modifier-surface);
+  border:1px solid var(--modifier-border);
+  border-left:4px solid var(--modifier-border);
+}
+.component-card.modifier-card:hover,.modifier-slot.filled.modifier-card:hover{
+  background:var(--modifier-hover);
+}
+.component-card.modifier-card:focus-visible,.modifier-slot.filled.modifier-card:focus-visible{
+  outline:2px solid var(--modifier-name);outline-offset:2px;
+}
+.component-card.modifier-card .name,.blueprint-card.modifier-card h3,.blueprint-manager-row.modifier-card .crew-person>strong,
+.modifier-slot.filled.modifier-card>strong,.salvage-card.modifier-card .salvage-heading h2,
+.hulk-trait.modifier-card .hulk-trait-name{
+  color:var(--modifier-name);
+}
+.modifier-gear{display:inline-block;color:inherit;font-family:system-ui,sans-serif;font-size:.88em;line-height:1;vertical-align:baseline}
+.component-card.modifier-card .thumb,.blueprint-card.modifier-card .blueprint-thumb,.modifier-slot.filled.modifier-card .modifier-slot-art{
+  background:var(--modifier-dark);color:var(--modifier-name);
+}
+.modifier-card .arrow,.modifier-card .modifier-slot-label{color:var(--modifier-name)}
+.blueprint-card.modifier-card.building{background:var(--modifier-surface);border-style:solid;box-shadow:inset 0 0 0 1px var(--modifier-border)}
+.salvage-card.modifier-card{
+  background:var(--modifier-surface);border:1px solid var(--modifier-border);border-top:3px solid var(--modifier-border);border-radius:10px;overflow:clip;
+}
+.salvage-card.modifier-card .salvage-hero{border-bottom-color:var(--modifier-border)}
+.salvage-card.modifier-card .salvage-stat:not(.upgradeable){background:var(--modifier-dark);border-color:#527087}
+.salvage-card.modifier-card .salvage-actions{background:var(--modifier-dark);border-top-color:var(--modifier-border)}
+.hulk-trait.modifier-card,.hulk-trait.modifier-card:last-child{
+  background:var(--modifier-surface);border:1px solid var(--modifier-border);
+  border-radius:7px;padding:9px 10px;margin:4px 0;
+}
