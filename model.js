@@ -8,7 +8,11 @@ export function applyEffect(target,e){
   let node=target;
   for(const k of segments.slice(0,-1)){if(!node[k]||typeof node[k]!=='object'||Array.isArray(node[k]))node[k]={};node=node[k];}
   const k=segments.at(-1);
-  if(e.op==='add' && Number.isFinite(Number(e.value)))node[k]=Number(node[k]??0)+Number(e.value);
+  if(e.op==='add' && Number.isFinite(Number(e.value))){
+    // Storage extenders may strengthen a working core, but cannot invent or revive one.
+    if(e.if_positive===true&&!(Number(node[k])>0))return;
+    node[k]=Number(node[k]??0)+Number(e.value);
+  }
   else if(e.op==='set')node[k]=clone(e.value);
   else if(e.op==='remove_key' && Array.isArray(node[k]))node[k]=node[k].filter(x=>x.key!==e.value);
   else if(e.op==='append' && Array.isArray(node[k]))node[k].push(clone(e.value));

@@ -1,4 +1,4 @@
-import {categoryInfo,labelize,subcategoryLabel,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,operationalMountedComponents,flatTireProfile,flatTireRepairProjects,componentTraits,overviewTraits,missingWorkMaterials,resourceList,hitLocationTable,hitRange,visibleRepairProjects,legDamageCheckText,legStabilityTrait,legStabilityRule,balloonProfile,configurationOptions,mountConfiguration,isManipulator,isWeapon,isShield,isArmAttachment,shieldPower,protectionProfile,weaponArmId,meleeAttackPower,availableWeaponArms,weaponMountOperational,rangedMountBonus,weaponAttackBonus,rangedAttackPower,weaponMountModifiers,manipulatorActionText,physicalAbilityKeys,componentAbilityScore,abilityModifier,weaponAbilityProfile,weaponDamageBonus} from './model.js?v=leg-stability-20270101';
+import {categoryInfo,labelize,subcategoryLabel,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,operationalMountedComponents,flatTireProfile,flatTireRepairProjects,componentTraits,overviewTraits,missingWorkMaterials,resourceList,hitLocationTable,hitRange,visibleRepairProjects,legDamageCheckText,legStabilityTrait,legStabilityRule,balloonProfile,configurationOptions,mountConfiguration,isManipulator,isWeapon,isShield,isArmAttachment,shieldPower,protectionProfile,weaponArmId,meleeAttackPower,availableWeaponArms,weaponMountOperational,rangedMountBonus,weaponAttackBonus,rangedAttackPower,weaponMountModifiers,manipulatorActionText,physicalAbilityKeys,componentAbilityScore,abilityModifier,weaponAbilityProfile,weaponDamageBonus} from './model.js?v=power-modifiers-20270101';
 
 const SUPABASE_URL='https://ldvphdtvuwemmnolnsjy.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY='sb_publishable_KX1j-PNq_AylKzphq_YCUQ_uzAHvJMR';
@@ -232,7 +232,7 @@ function statBlockTraits(){
  // Include the effects of attached modifiers, and identify the host they affect.
  for(const c of operationalMountedComponents(mounted).filter(x=>x.kind==='modifier')){
     const host=mounted.find(x=>x.id===c.parent_component_id);
-    const effects=(c.modifier_effects??[]).filter(e=>!(e.op==='append'&&e.path==='special_features'));
+    const effects=(c.modifier_effects??[]).filter(e=>!(e.op==='append'&&e.path==='special_features')&&(!e.if_positive||Number(host?.stats?.[String(e.path).replace(/^stats\./,'')])>0));
     if(!host||!effects.length)continue;
     const polarities=new Set(effects.map(changePolarity));
     traits.push({name:c.name,description:effects.map(effectText).join(' · ')+' on '+host.name+'.',
@@ -640,7 +640,7 @@ function effectText(e){
  if(e.op==='restore')return 'Restore '+label;
  if(e.op==='remove_key')return 'Remove '+traitInfo({key:e.value}).name;
  if(e.op==='append'&&e.path==='special_features')return 'Add '+traitInfo(e.value).name;
- if(e.op==='add')return (n(e.value)>=0?'+':'')+e.value+(e.path?.endsWith('_ft')?' ft.':'')+' '+label;
+ if(e.op==='add')return (n(e.value)>=0?'+':'')+e.value+(e.path?.endsWith('_ft')?' ft.':'')+' '+label+(e.if_positive?' (if working)':'');
  if(e.path==='stats.extra_damage_enabled'&&e.op==='set')return e.value?'Restore bonus damage':'Disable bonus damage';
  if(e.op==='set')return label+': '+labelize(e.value);return label;
 }
@@ -661,7 +661,7 @@ function renderTraits(c,meta){
  const addable=pending.filter(({e})=>e.path==='special_features'&&e.op==='append'&&e.value&&typeof e.value==='object');
  const active=current.map(f=>traitCard(f,removals.filter(({e})=>e.value===f.key).map(({p})=>'Can be removed: '+p.name)));
  // A modifier applies these effects to its compatible host, not to itself.
- const mods=(c.modifier_effects??[]).map(e=>{
+ const mods=c.slug==='expansion-cell'?[traitCard({name:'Capacity Extension',polarity:'positive',description:'Increases each working Battery or Capacitor capacity of the attached device by 3. Does not create a new type of storage or restore a damaged core.'})]:(c.modifier_effects??[]).map(e=>{
    if(e.op==='append'&&e.path==='special_features')return traitCard(traitInfo(e.value));
    const path=String(e.path??'');
    const polarity=changePolarity(e);
@@ -710,7 +710,7 @@ function modifierCompatibilityText(c){
  const base=[...categories,...subcategories].join(' or ')||'Any device',restrict=[...(rules.tags??[]).map(labelize),...(rules.magical==null?[]:[rules.magical?'Magical only':'Non-magical only'])];
  return [base,...restrict].join(' · ');
 }
-function modifierEffectsText(c){return c.slug==='station-coupler'?'1 shared control link':c.slug==='ejector-seat'?'Half-movement exit · 20 ft. landing':(c.modifier_effects??[]).map(effectText).join(' · ')}
+function modifierEffectsText(c){return c.slug==='station-coupler'?'1 shared control link':c.slug==='ejector-seat'?'Half-movement exit · 20 ft. landing':c.slug==='expansion-cell'?'+3 to each working storage capacity':c.slug==='auxiliary-flywheel'?'2 Energy on stall · Once per combat':c.slug==='emergency-bypass'?'Preserve 2 Energy on stall · Once per combat':(c.modifier_effects??[]).map(effectText).join(' · ')}
 function slotOccupant(hostId,slot){return S.items.find(x=>x.state==='attached'&&x.parent_component_id===hostId&&Number(x.modifier_slot)===slot)}
 function canEditModifiers(host){return S.tab==='workshop'&&host?.state==='workshop'}
 function canChooseModifier(host){return canEditModifiers(host)&&modifierSlotCount(effectiveItem(host))>0}
@@ -834,7 +834,7 @@ function renderDetail(){
   actions+=btn('Return to Storage','move',item.id,'secondary','data-destination="storage"');
  }
  dc.innerHTML=`<div class="salvage-card category-${esc(c.category)}"><div class="salvage-close-wrap"><button class="close salvage-close" data-action="close" aria-label="Close">×</button></div>
- <div class="salvage-hero">${image?`<img src="${esc(image)}" alt="${esc(c.name)}">`:`<div class="salvage-art-pending"><span aria-hidden="true">${esc(cat[1])}</span><small>Artwork pending</small></div>`}</div>
+ <div class="salvage-hero${c.category==='power'&&c.kind==='modifier'?' square-power-art':''}">${image?`<img src="${esc(image)}" alt="${esc(c.name)}">`:`<div class="salvage-art-pending"><span aria-hidden="true">${esc(cat[1])}</span><small>Artwork pending</small></div>`}</div>
  <div class="detail-body salvage-body">
  <header class="salvage-heading">${host?`<div class="modifier-back">${btn('← Back to component','back-to-component',host.id,'secondary small')}<span class="muted small">${esc(cName(host))} · Modifier ${n(item.modifier_slot)}</span></div>`:''}<h2>${esc(title)}</h2><div class="salvage-state">${esc(meta.location)} <span class="status-dash">–</span> ${conditionText(meta)}</div><div class="detail-label">${esc(cat[0]+' · '+subcategoryLabel(c)+(isModifier?' · Modifier':''))}</div></header>
  ${item.state==='salvaged'?'<p class="salvage-destroyed">This component has been permanently destroyed and can no longer be used or collected.</p>':`<div class="detail-info salvage-stats">${stats.join('')}</div>
