@@ -1,4 +1,4 @@
-import {categoryInfo,labelize,subcategoryLabel,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,operationalMountedComponents,flatTireProfile,flatTireRepairProjects,componentTraits,overviewTraits,missingWorkMaterials,resourceList,hitLocationTable,hitRange,visibleRepairProjects,legDamageCheckText,legStabilityTrait,legStabilityRule,balloonProfile,configurationOptions,mountConfiguration,isManipulator,isWeapon,isShield,isArmAttachment,shieldPower,protectionProfile,weaponArmId,meleeAttackPower,availableWeaponArms,weaponMountOperational,rangedMountBonus,weaponAttackBonus,rangedAttackPower,weaponMountModifiers,manipulatorActionText,physicalAbilityKeys,componentAbilityScore,abilityModifier,weaponAbilityProfile,weaponDamageBonus} from './model.js?v=melee-modifiers-20270102';
+import {categoryInfo,labelize,subcategoryLabel,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,operationalMountedComponents,flatTireProfile,flatTireRepairProjects,componentTraits,overviewTraits,missingWorkMaterials,resourceList,hitLocationTable,hitRange,visibleRepairProjects,legDamageCheckText,legStabilityTrait,legStabilityRule,balloonProfile,configurationOptions,mountConfiguration,isManipulator,isWeapon,isShield,isArmAttachment,shieldPower,protectionProfile,weaponArmId,meleeAttackPower,availableWeaponArms,weaponMountOperational,rangedMountBonus,weaponAttackBonus,rangedAttackPower,weaponMountModifiers,manipulatorActionText,physicalAbilityKeys,componentAbilityScore,abilityModifier,weaponAbilityProfile,weaponDamageBonus} from './model.js?v=melee-card-copy-20270102';
 
 const SUPABASE_URL='https://ldvphdtvuwemmnolnsjy.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY='sb_publishable_KX1j-PNq_AylKzphq_YCUQ_uzAHvJMR';
@@ -642,6 +642,7 @@ function effectText(e){
  if(e.op==='remove_key')return 'Remove '+traitInfo({key:e.value}).name;
  if(e.op==='append'&&e.path==='special_features')return 'Add '+traitInfo(e.value).name;
  if(e.op==='step_damage_die')return 'Increase damage die by one step (maximum d12)';
+ if(e.op==='add'&&e.path==='stats.attack_bonus')return signedBonus(n(e.value))+' to hit';
  if(e.op==='add')return (n(e.value)>=0?'+':'')+e.value+(e.path?.endsWith('_ft')?' ft.':'')+' '+label+(e.if_positive?' (if working)':'');
  if(e.path==='stats.extra_damage_enabled'&&e.op==='set')return e.value?'Restore bonus damage':'Disable bonus damage';
  if(e.op==='set')return label+': '+labelize(e.value);return label;
@@ -667,6 +668,8 @@ function renderTraits(c,meta){
    if(e.op==='append'&&e.path==='special_features')return traitCard(traitInfo(e.value));
    const path=String(e.path??'');
    const polarity=changePolarity(e);
+   if(e.op==='step_damage_die')return traitCard({name:'Damage Die',description:'Increase damage die by one step (maximum d12): d4 → d6 → d8 → d10 → d12.',polarity});
+   if(e.op==='add'&&path==='stats.attack_bonus')return traitCard({name:'Attack Rolls',description:signedBonus(n(e.value))+' to hit.',polarity});
    const names={'stats.attack_bonus':'Accuracy','stats.damage_bonus':'Damage','stats.damage_die_sides':'Damage Die','stats.flat_tire_dc':'Flat Tire Resistance','stats.leg_damage_dc':'Joint Stability','stats.propulsion_speed_ft':'Propulsion / Powered Lift','stats.ground_leap_ft':'Jump Distance','stats.air_burst_ft':'Horizontal Thrust'};
    const name=e.op==='remove_key'?effectText(e):names[path]??labelize(path.replace(/^stats\./,'').replace(/_ft$/,''))+' Modifier';
    const description=e.op==='remove_key'?'Removes the '+traitInfo({key:e.value}).name+' trait from the attached component.':path==='stats.propulsion_speed_ft'&&c.slug==='variable-pitch-blades'?'Increases horizontal propulsion speed by 5 ft. when rear-mounted, or powered Lift by 5 when top-mounted.':effectText(e)+' when attached to a compatible component.';
