@@ -304,6 +304,8 @@ function weaponActionProfile(c,mounted){
 }
 function isReactionComponent(c){return isShield(c)||String(c.stats?.activation_type??'').trim().toLowerCase()==='reaction';}
 const activationHeading=c=>isReactionComponent(c)?'Reaction':'Action';
+const isSpellConduit=c=>c?.kind==='device'&&c?.stats?.spell_channeling===true;
+const channelReactionText='When able to cast an eligible spell with a casting time of a reaction, the linked operator can channel it through the conduit as that reaction. The spell affects the scraphulk instead of the caster.';
 function defenseActionText(c){
  const s=c.stats??{};
  if(isShield(c)){
@@ -367,6 +369,10 @@ function overviewActions(items,projects){
    if(typeof s.action_description==='string'&&s.action_description.trim())return {...result,custom:s.action_description.trim()};
    return {...result,custom:String(s.action_description??'')};
  });
+ // The conduit has separate casting-time options, but only one station control link.
+ for(const part of weapons.filter(isSpellConduit)){
+   actions.push({id:part.id,controlId:part.id,channelReaction:true,name:'Channel Spell (Reaction)',cost:energyCost(part.base_energy_cost,efficiency),reaction:true,custom:channelReactionText});
+ }
  for(const arm of physical.filter(isManipulator)){
    const profile=quickReleaseProfile(arm.id,items,projects);
    if(!profile||profile.blocked)continue;
@@ -386,7 +392,7 @@ function statBlockActions(){
    return `<article class="hulk-trait"><p>${energy} <strong><em>${esc(a.name)}.</em></strong> ${actionProfileHTML(a)}</p>${operatorAssignment(functionOperatorNames(actionControlTarget(a)))}</article>`;
  };
  const rows=actions.filter(a=>!a.reaction).map(renderRow),reactions=actions.filter(a=>a.reaction).map(renderRow);
- return `<section class="hulk-traits hulk-actions"><h2>Actions</h2><p class="muted small">Each linked operator may use their action to activate a component at its listed Energy Cost.</p><div class="hulk-trait-list">${rows.join('')||'<p class="muted">No mounted attack or action components.</p>'}</div></section>${reactions.length?`<section class="hulk-traits hulk-reactions" aria-label="Reactions"><h2>Reactions</h2><p class="muted small">Each linked operator may use their reaction at the listed Energy Cost.</p><div class="hulk-trait-list">${reactions.join('')}</div></section>`:''}`;
+ return `<section class="hulk-traits hulk-actions"><h2>Actions</h2><p class="muted small">Each linked operator may activate a component at its listed Energy Cost, using their action unless otherwise specified.</p><div class="hulk-trait-list">${rows.join('')||'<p class="muted">No mounted attack or action components.</p>'}</div></section>${reactions.length?`<section class="hulk-traits hulk-reactions" aria-label="Reactions"><h2>Reactions</h2><p class="muted small">Each linked operator may use their reaction at the listed Energy Cost.</p><div class="hulk-trait-list">${reactions.join('')}</div></section>`:''}`;
 }
 function hulkCore(label,value,tone='neutral',cost=null,baseCost=null,note='',operators=null){
  const energy=cost==null?'':` <span class="value-negative" style="white-space:nowrap" title="${baseCost==null?'Energy required for the displayed action':'Movement energy: '+esc(baseCost)+' base − engine efficiency (minimum 1)'}" aria-label="${esc(cost)} Energy per Movement action">⚡︎ ${esc(cost)}</span>`;
@@ -435,7 +441,7 @@ function unassignedFunctions(){
 
 const stationCouplers=station=>S.items.filter(c=>c.state==='attached'&&c.parent_component_id===station.id&&c.definition?.slug==='station-coupler'&&c.is_functional).length;
 function stationTargets(){
- const actions=overviewActions(S.items,S.projects).filter(a=>perItem(a.id)?.definition?.category!=='movement'),o=computeOverview(S.items,S.projects);
+ const actions=overviewActions(S.items,S.projects).filter(a=>!a.channelReaction&&perItem(a.id)?.definition?.category!=='movement'),o=computeOverview(S.items,S.projects);
  if(operationalMountedComponents(mountedComponents(S.items,S.projects)).some(x=>x.category==='movement'&&x.kind==='device')){
    actions.unshift(o.hasLiftSystems&&!o.hasGroundLocomotion?{id:'movement',name:'Vertical Movement',cost:o.verticalEnergy,custom:verticalActionText(o)}:o.hasPropellers&&!o.hasGroundLocomotion?{id:'movement',name:'Flying Speed',cost:o.flyingEnergy,custom:'Horizontal propulsion requires sufficient Lift.'}:{id:'movement',name:'Movement',cost:o.movementEnergy,custom:'Move up to '+o.speed+' ft. Torque '+o.torque+'; Total Weight '+o.weight+'.'+(o.hasClimbing?' Climbing Speed '+o.climbingSpeed+' ft.':'')});
  }
@@ -445,7 +451,7 @@ function stationActionRow(a){
  const cost=a.cost==null?'—':a.cost;
  const parts=a.id==='vertical-movement'?S.items.filter(x=>x.state==='installed'&&x.definition?.subcategory==='balloon'):a.id==='movement'?S.items.filter(x=>x.state==='installed'&&x.definition?.category==='movement'):[perItem(a.id)].filter(Boolean);
  const engine=S.items.find(x=>x.state==='installed'&&x.definition?.subcategory==='engine'),workingEngine=engine?effectiveItem(engine):null,efficiency=workingEngine?.is_functional!==false?n(workingEngine?.stats.efficiency):0;
- const details=[...new Map(parts.map(effectiveItem).filter(p=>p.is_functional!==false).flatMap(c=>componentTraits(c,assignedOperatorName,efficiency)).filter(t=>t.key!=='leg_stability'&&!(t.key==='continuous_boring'&&a.boringTrait)&&!(t.description&&a.afterHit?.includes(t.description))).map(t=>[t.key,t])).values()];
+ const details=[...new Map(parts.map(effectiveItem).filter(p=>p.is_functional!==false).flatMap(c=>componentTraits(c,assignedOperatorName,efficiency)).filter(t=>!(a.channelReaction&&(t.key==='spell_channeling'||t.key==='fragile'))&&t.key!=='leg_stability'&&!(t.key==='continuous_boring'&&a.boringTrait)&&!(t.description&&a.afterHit?.includes(t.description))).map(t=>[t.key,t])).values()];
  return `<article class="hulk-trait station-action"><p><strong class="value-negative" title="Adjusted energy cost">⚡︎ ${esc(cost)}</strong> <strong><em>${esc(a.name)}.</em></strong> ${actionProfileHTML(a)}</p>${details.map(t=>`<p class="small"><strong>${esc(t.name)}.</strong> ${traitDescriptionHTML(t)}</p>`).join('')}${['movement','vertical-movement','burrowing-movement'].includes(a.id)?'':btn(a.quickRelease?'Exchange weapon':'View component','open',a.id,'secondary small')}</article>`;
 }
 function renderStationControls(item,c){
@@ -466,7 +472,7 @@ function renderStation(){
  const header='<div class="toolbar"><h1>Operator Station</h1>'+btn('Open salvage card','scan','','secondary')+'</div>';
  if(!seat)return header+'<div class="panel empty"><h2>No station assigned</h2><p>Install an operator station from the Workshop and select your character, or ask your crew to assign you to an installed station.</p>'+btn('Refresh station','refresh-station-crew','','secondary')+'</div>';
  const c=effectiveItem(seat),functional=c.is_functional!==false,links=seat.station_links??[],actions=stationTargets().filter(a=>links.includes(a.id)&&!a.quickRelease),traits=functional?componentTraits(c,assignedOperatorName):[],other=(seat.operator_ids??[]).filter(id=>id!==S.userId);
- actions.push(...overviewActions(S.items,S.projects).filter(a=>a.quickRelease&&links.includes(actionControlTarget(a))));
+ actions.push(...overviewActions(S.items,S.projects).filter(a=>(a.quickRelease||a.channelReaction)&&links.includes(actionControlTarget(a))));
  // Movement-linked stations also control special actions supplied by locomotion parts.
  if(links.includes('movement')){
    actions.push(...overviewActions(S.items,S.projects).filter(a=>perItem(a.id)?.definition?.category==='movement'));
@@ -925,6 +931,7 @@ function renderDetail(){
  ${!previews&&effectiveState(item)==='installed'&&c.category==='movement'&&c.base_energy_cost!=null?(balloon?'<p class="muted small">Vertical Movement costs 1 Energy per functional balloon component, unaffected by engine efficiency.</p>':c.subcategory==='propellers'?(config.value==='top'?'<p class="muted small">Powered Lift requires activation each round. A top-mounted propeller provides no horizontal thrust.</p>':'<p class="muted small">Rear-mounted propellers provide horizontal movement only while airborne.</p>'):c.subcategory==='combustion'?'<p class="muted small">Combustion provides a separate burst movement action, not regular Movement or Lift.</p>':'<p class="muted small">Movement uses the combined energy cost shown on the Overview.</p>'):''}
  ${!previews&&item.state==='installed'&&legDamageNotice(item)?'<p class="notice error">'+esc(legDamageNotice(item))+'</p>':''}
  ${c.category==='defense'&&typeof s.action_description==='string'&&s.action_description.trim()?`<section class="salvage-traits"><h3>${activationHeading(c)}</h3><article class="hulk-trait"><p><strong>⚡︎ ${esc(isShield(c)?mountedShieldPower?String(mountedShieldPower.base??'—')+' ('+String(mountedShieldPower.cost??'—')+')':'Arm':String(c.base_energy_cost??'—')+(!previews&&item.state==='installed'?' ('+String(energyCost(c.base_energy_cost,o.efficiency)??'—')+')':''))} ${esc(c.name)}.</strong> ${esc(defenseActionText(c))}</p></article></section>`:meleeProfile?`<section class="salvage-traits"><h3>Action</h3><article class="hulk-trait"><p><strong>⚡︎ ${esc(meleeCost??'—')} ${esc(s.action_name??c.name)}.</strong> ${actionProfileHTML(meleeProfile)}</p></article></section>`:rangedProfile?`<section class="salvage-traits"><h3>${activationHeading(c)}</h3><article class="hulk-trait"><p><strong>⚡︎ ${esc(rangedBase??'—')}${!previews&&effectiveState(item)==='installed'?' ('+esc(energyCost(rangedBase,o.efficiency)??'—')+')':''} ${esc(s.action_name??c.name)}.</strong> ${actionProfileHTML(rangedProfile)}</p></article></section>`:typeof s.action_description==='string'&&s.action_description.trim()? `<section class="salvage-traits"><h3>${activationHeading(c)}</h3><article class="hulk-trait"><p><strong>⚡︎ ${esc(s.action_energy_cost??c.base_energy_cost??'—')}${!previews&&effectiveState(item)==='installed'?' ('+esc(energyCost(s.action_energy_cost??c.base_energy_cost,o.efficiency)??'—')+')':''} ${esc(s.action_name??c.name)}.</strong> ${esc(c.subcategory==='combustion'?combustionActionText(c,configured):c.subcategory==='propellers'?propellerActionText(c,configured):isManipulator(c)?manipulatorActionText(c):s.action_description)}</p></article></section>`:''}
+ ${isSpellConduit(c)?`<section class="salvage-traits"><h3>Reaction</h3><article class="hulk-trait"><p><strong>⚡︎ ${esc(c.base_energy_cost??'—')}${!previews&&effectiveState(item)==='installed'?' ('+esc(energyCost(c.base_energy_cost,o.efficiency)??'—')+')':''} Channel Spell (Reaction).</strong> ${esc(channelReactionText)}</p></article></section>`:''}
  ${detailMount.disadvantage&&c.stats.attack_bonus!=null?'<p class="notice error">Attack rolls made with this arm have disadvantage.</p>':''}
  ${renderTraits(c,meta,!previews&&item.state==='installed'?o.efficiency:null)}
  ${host&&!canEditModifiers(host)?'<p class="muted small">Modifiers can only be changed in the Workshop.</p>':''}
