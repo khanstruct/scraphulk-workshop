@@ -1,6 +1,6 @@
 export const categoryInfo={structure:['Structure','▣'],movement:['Locomotion','◈'],melee:['Melee','⚔'],ranged:['Ranged','◎'],defense:['Defense','⛨'],power:['Power','ϟ'],utility:['Utility','⚒']};
 export const labelize = value => String(value??'').replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase());
-export const subcategoryLabel = c => (c.magical?'Magical ':'')+(c.category==='utility'&&c.subcategory==='manipulation'?'Manipulator':labelize(c.subcategory));
+export const subcategoryLabel = c => c.kind==='modifier'&&c.category==='melee'&&c.compatibility?.categories?.includes('melee')&&!c.compatibility?.subcategories?.length?'Universal':(c.magical?'Magical ':'')+(c.category==='utility'&&c.subcategory==='manipulation'?'Manipulator':labelize(c.subcategory));
 const clone = v => JSON.parse(JSON.stringify(v));
 export function applyEffect(target,e){
   const segments=String(e.path??'').split('.');
@@ -12,6 +12,10 @@ export function applyEffect(target,e){
     // Storage extenders may strengthen a working core, but cannot invent or revive one.
     if(e.if_positive===true&&!(Number(node[k])>0))return;
     node[k]=Number(node[k]??0)+Number(e.value);
+  }
+  else if(e.op==='step_damage_die'&&e.path==='stats.damage_die_sides'){
+    const sides=[4,6,8,10,12],index=sides.indexOf(Number(node[k]));
+    if(index!==-1)node[k]=sides[Math.max(0,Math.min(sides.length-1,index+Math.trunc(Number(e.value)||0)))];
   }
   else if(e.op==='set')node[k]=clone(e.value);
   else if(e.op==='remove_key' && Array.isArray(node[k]))node[k]=node[k].filter(x=>x.key!==e.value);
@@ -540,7 +544,7 @@ export function valuePolarity(path,value){
 }
 export function changePolarity(effect){
   if(effect.op==='restore')return 'positive';
-  if(effect.op==='add')return valuePolarity(effect.path,Number(effect.value));
+  if(effect.op==='add'||effect.op==='step_damage_die')return valuePolarity(effect.path,Number(effect.value));
   if(['is_functional','stats.extra_damage_enabled'].includes(effect.path)&&effect.op==='set')return effect.value?'positive':'negative';
   if(effect.path==='special_features'){
     if(effect.op==='append')return traitInfo(effect.value).polarity;
