@@ -285,3 +285,5 @@
 
 /* Preserve the full silhouettes of the square Power modifier photographs. */
 .salvage-hero.square-power-art{aspect-ratio:1;max-height:360px;background:#201b16}.salvage-hero.square-power-art img{object-fit:contain}
+
+.salvage-hero.wide-modifier-art{aspect-ratio:2/1;max-height:270px;background:#201b16}.salvage-hero.wide-modifier-art img{object-fit:contain}

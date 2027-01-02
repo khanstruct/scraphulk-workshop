@@ -1,6 +1,6 @@
 export const categoryInfo={structure:['Structure','▣'],movement:['Locomotion','◈'],melee:['Melee','⚔'],ranged:['Ranged','◎'],defense:['Defense','⛨'],power:['Power','ϟ'],utility:['Utility','⚒']};
 export const labelize = value => String(value??'').replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase());
-export const subcategoryLabel = c => c.kind==='modifier'&&c.category==='melee'&&c.compatibility?.categories?.includes('melee')&&!c.compatibility?.subcategories?.length?'Universal':(c.magical?'Magical ':'')+(c.category==='utility'&&c.subcategory==='manipulation'?'Manipulator':labelize(c.subcategory));
+export const subcategoryLabel = c => c.kind==='modifier'&&['melee','ranged'].includes(c.category)&&c.compatibility?.categories?.includes(c.category)&&!c.compatibility?.subcategories?.length?'Universal':(c.magical?'Magical ':'')+(c.category==='utility'&&c.subcategory==='manipulation'?'Manipulator':labelize(c.subcategory));
 const clone = v => JSON.parse(JSON.stringify(v));
 export function applyEffect(target,e){
   const segments=String(e.path??'').split('.');
