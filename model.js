@@ -15,7 +15,10 @@ export function applyEffect(target,e){
   }
   else if(e.op==='set')node[k]=clone(e.value);
   else if(e.op==='remove_key' && Array.isArray(node[k]))node[k]=node[k].filter(x=>x.key!==e.value);
-  else if(e.op==='append' && Array.isArray(node[k]))node[k].push(clone(e.value));
+  else if(e.op==='append' && Array.isArray(node[k])){
+    if(e.if_absent===true&&e.value?.key!=null&&node[k].some(f=>f.key===e.value.key))return;
+    node[k].push(clone(e.value));
+  }
 }
 export function effective(item,items,projectList,includeModifiers=true){
   const d=item.definition??{};
@@ -486,7 +489,9 @@ export function componentTraits(component,resolveName){
   const protection=protectionProfile(component);
   const traits=(component.special_features??[]).map(traitInfo).map(f=>{
     if(f.key==='flat_tire'&&tire){
-      const description=f.description.replace(/\s*Each flat tire reduces Torque(?: by [^.]+)?\./gi,'').trim();
+      let description=f.description.replace(/\s*Each flat tire reduces Torque(?: by [^.]+)?\./gi,'').trim();
+      const dc=Number(component.stats?.flat_tire_dc);
+      if(Number.isFinite(dc)&&dc>0)description=description.replace(/\bDC\s+\d+/i,'DC '+Math.max(1,Math.floor(dc)));
       return {...f,description:(description?description+' ':'')+'Each flat tire reduces Torque.'};
     }
     return assignedStationTrait(component,manipulatorTrait(component,f),resolveName);
@@ -525,7 +530,7 @@ export function overviewTraits(items,projects,resolveName){
   return [...grouped.values()].sort((a,b)=>a.name.localeCompare(b.name));
 }
 // A positive cost is a burden; a positive capability is a benefit.
-const burdens=new Set(['weight','base_energy_cost','adjusted_energy_cost','stats.energy_cost','stats.transport_weight','stats.transport_weight_bonus','stats.vulnerability','stats.leg_damage_dc','stats.action_energy_cost']);
+const burdens=new Set(['weight','base_energy_cost','adjusted_energy_cost','stats.energy_cost','stats.transport_weight','stats.transport_weight_bonus','stats.vulnerability','stats.leg_damage_dc','stats.flat_tire_dc','stats.action_energy_cost']);
 const capabilities=new Set(['stats.strength','stats.dexterity','stats.constitution','stats.mount_attack_bonus','stats.mount_melee_damage_bonus','stats.mount_melee_reach_bonus_ft','stats.grapple_reach_ft','hp','stats.base_ac','stats.ac_bonus','stats.reaction_ac_bonus','stats.ranged_reaction_ac_bonus','stats.reduction_dice_count','stats.reduction_die_sides','stats.protection_slots','stats.absorption_amount','stats.weight_capacity','stats.torque','stats.base_speed_ft','stats.range_ft','stats.long_range_ft','stats.area_size_ft','stats.save_dc','stats.attacks_per_activation','stats.reach_ft','stats.attack_bonus','stats.efficiency','stats.energy_capacity','stats.protected_energy','stats.operator_capacity','stats.damage_dice_count','stats.damage_die_sides','stats.damage_bonus','stats.extra_damage_dice_count','stats.extra_damage_die_sides','stats.extra_damage_bonus','stats.damage','stats.leg_stability_bonus','stats.lift','stats.vertical_speed_ft','stats.propulsion_speed_ft','stats.ground_leap_ft','stats.air_burst_ft']);
 export function valuePolarity(path,value){
   if(typeof value!=='number'||!Number.isFinite(value)||value===0)return 'neutral';
