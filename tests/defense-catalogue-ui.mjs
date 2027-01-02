@@ -25,11 +25,16 @@ const shell=device('Buffer Shell','defense','countermeasure',{protection_slots:1
 const ablative=device('Ablative Plating','defense','countermeasure',{protection_slots:1,protection_mode:'damage',absorption_amount:15},null);
 const shock=device('Shock Absorbers','defense','countermeasure',{},null,{special_features:[{key:'impact_absorption',description:'Halve collision and fall damage.',polarity:'positive'}]});
 const lance=device('Lance','melee','piercing',{attack_bonus:4,damage_dice_count:2,damage_die_sides:8,damage_type:'piercing'},null);
-const seat=device('Seat','utility','operator_station',{operator_capacity:1});seat.operator_ids=['u'];seat.station_links=[shield.id,barrier.id];
+const seat=device('Seat','utility','operator_station',{operator_capacity:1});seat.operator_ids=['u'];seat.station_links=[shield.id,barrier.id,lance.id];
 Object.assign(S,{team:{name:'Test',scrap:10,oil:10,conduit_crystals:10},member:{role:'player',can_engineer:true,display_name:'Pilot'},userId:'u',stationCrew:[{user_id:'u',display_name:'Pilot'}],items:[engine,chassis,arm,spare,shield,barrier,cage,shell,ablative,shock,lance,seat],selected:shield.id,projects:[],repairDefinitions:[],salvageQuotes:{},tab:'overview'});
 const html=renderOverview(),station=renderStation();
 assert.match(html,/<h2>Reactions<\/h2>/);assert.match(station,/<h2>Reactions<\/h2>/);
 for(const content of [html,station]){
+ const actionsStart=content.indexOf('<h2>Actions</h2>'),reactionStart=content.indexOf('<h2>Reactions</h2>');
+ assert.ok(actionsStart>=0&&reactionStart>actionsStart);
+ assert.match(content.slice(actionsStart,reactionStart),/<em>Lance\.<\/em>/);
+ assert.doesNotMatch(content.slice(actionsStart,reactionStart),/<em>(Deflector Shield|Arcane Barrier)\.<\/em>/);
+ assert.doesNotMatch(content.slice(reactionStart),/<em>Lance\.<\/em>/);
  assert.match(content,/⚡︎ 3<\/strong> <strong><em>Deflector Shield\.<\/em><\/strong>.*gain \+2 AC against that attack \(\+3 AC instead against ranged attacks\)/);
  assert.match(content,/Arcane Barrier\.<\/em><\/strong>.*2d8 \(minimum 0\)/);
 }
@@ -39,6 +44,10 @@ assert.match(html,/data-protective-damage="Reinforced Cage" data-layer-index="2"
 assert.match(html,/reduce its damage by 15/);
 assert.equal(availableWeaponArms(S.items,S.projects).some(x=>x.id===arm.id),false);
 renderDetail();assert.match(detail.innerHTML,/Energy Cost<\/div><div class="value value-negative">6 \(3\)/);
+assert.match(detail.innerHTML,/<h3>Reaction<\/h3>/);assert.doesNotMatch(detail.innerHTML,/<h3>Action<\/h3>|Activation Type/);
+S.selected=barrier.id;renderDetail();assert.match(detail.innerHTML,/<h3>Reaction<\/h3>/);assert.match(detail.innerHTML,/Damage Reduction<\/div><div class="value value-positive">2d8/);assert.doesNotMatch(detail.innerHTML,/<h3>Action<\/h3>|Reduction Dice|Reduction Die Size/);
+S.selected=ablative.id;renderDetail();assert.match(detail.innerHTML,/Damage Reduction<\/div><div class="value value-positive">15/);assert.match(detail.innerHTML,/Ablative Protection/);assert.doesNotMatch(detail.innerHTML,/Protection Mode|Activation Type/);
+ablative.state='workshop';renderDetail();assert.doesNotMatch(detail.innerHTML,/Protection Mode|Activation Type/);ablative.state='installed';
 lance.state='workshop';S.selected=lance.id;renderDetail();assert.doesNotMatch(detail.innerHTML,/value="Hinged Arm"/);
 shield.state='workshop';delete shield.definition.stats.arm_component_id;S.selected=shield.id;renderDetail();assert.match(detail.innerHTML,/Choose an available arm/);assert.doesNotMatch(detail.innerHTML,/value="chassis"/);
 shield.state='installed';shield.stats_overrides={arm_component_id:arm.id};arm.is_functional=false;assert.doesNotMatch(renderOverview(),/<em>Deflector Shield\.<\/em>/);
