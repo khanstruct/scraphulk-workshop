@@ -358,9 +358,11 @@ export function statChanges(meta,paths){
 }
 // Definition-level repair options are revealed only to the DM. Existing instance
 // repairs (including salvage-specific faults) are reused instead of duplicated.
-export function visibleRepairProjects(item,projects,definitions,dm){
+export function visibleRepairProjects(item,projects,definitions,dm,current=null){
   if(item.definition?.kind==='modifier')return [];
-  const repairs=projects.filter(p=>p.action_type==='repair'&&['available','in_progress','completed'].includes(p.status));
+  const c=current??effective(item,[item],projects),count=protectionProfile(c)?.count??0;
+  const valid=p=>!(p.effects??[]).some(e=>{const match=String(e.path??'').match(/^stats\.protection_(\d+)_spent$/);return match&&Number(match[1])>count;});
+  const repairs=projects.filter(p=>p.action_type==='repair'&&['available','in_progress','completed'].includes(p.status)&&(p.status!=='completed'||valid(p)));
   if(!dm)return repairs.filter(p=>p.status!=='completed');
   const d=item.definition??{};
   const matches=u=>{
@@ -372,7 +374,7 @@ export function visibleRepairProjects(item,projects,definitions,dm){
     return ((!cats.length&&!subs.length)||cats.includes(d.category)||subs.includes(d.subcategory))
       &&tags.every(t=>(d.tags??[]).includes(t))&&(c.magical==null||Boolean(d.magical)===c.magical);
   };
-  const templates=(definitions??[]).filter(u=>matches(u)&&!projects.some(p=>p.action_type==='repair'&&(p.upgrade_definition_id===u.id||p.name===u.name)))
+  const templates=(definitions??[]).filter(u=>matches(u)&&valid(u)&&!projects.some(p=>p.action_type==='repair'&&(p.upgrade_definition_id===u.id||p.name===u.name)))
     .map(u=>({...u,component_id:item.id,progress:0,status:'healthy',template:true,
       canInflict:u.damage_effects!=null||(u.effects??[]).every(e=>e.op==='add'&&typeof e.value==='number')}));
   return [...repairs,...templates].sort((a,b)=>Number(['available','in_progress'].includes(b.status))-Number(['available','in_progress'].includes(a.status))||String(a.name).localeCompare(String(b.name)));
@@ -535,7 +537,7 @@ export function overviewTraits(items,projects,resolveName){
 }
 // A positive cost is a burden; a positive capability is a benefit.
 const burdens=new Set(['weight','base_energy_cost','adjusted_energy_cost','stats.energy_cost','stats.transport_weight','stats.transport_weight_bonus','stats.vulnerability','stats.leg_damage_dc','stats.flat_tire_dc','stats.action_energy_cost']);
-const capabilities=new Set(['stats.strength','stats.dexterity','stats.constitution','stats.mount_attack_bonus','stats.mount_melee_damage_bonus','stats.mount_melee_reach_bonus_ft','stats.grapple_reach_ft','hp','stats.base_ac','stats.ac_bonus','stats.reaction_ac_bonus','stats.ranged_reaction_ac_bonus','stats.reduction_dice_count','stats.reduction_die_sides','stats.protection_slots','stats.absorption_amount','stats.weight_capacity','stats.torque','stats.base_speed_ft','stats.range_ft','stats.long_range_ft','stats.area_size_ft','stats.save_dc','stats.attacks_per_activation','stats.reach_ft','stats.attack_bonus','stats.efficiency','stats.energy_capacity','stats.protected_energy','stats.operator_capacity','stats.damage_dice_count','stats.damage_die_sides','stats.damage_bonus','stats.extra_damage_dice_count','stats.extra_damage_die_sides','stats.extra_damage_bonus','stats.damage','stats.leg_stability_bonus','stats.lift','stats.vertical_speed_ft','stats.propulsion_speed_ft','stats.ground_leap_ft','stats.air_burst_ft']);
+const capabilities=new Set(['stats.strength','stats.dexterity','stats.constitution','stats.mount_attack_bonus','stats.mount_melee_damage_bonus','stats.mount_melee_reach_bonus_ft','stats.grapple_reach_ft','hp','stats.base_ac','stats.ac_bonus','stats.reaction_ac_bonus','stats.ranged_reaction_ac_bonus','stats.ranged_spell_reaction_ac_bonus','stats.reduction_dice_count','stats.reduction_die_sides','stats.protection_slots','stats.absorption_amount','stats.weight_capacity','stats.torque','stats.base_speed_ft','stats.range_ft','stats.long_range_ft','stats.area_size_ft','stats.save_dc','stats.attacks_per_activation','stats.reach_ft','stats.attack_bonus','stats.efficiency','stats.energy_capacity','stats.protected_energy','stats.operator_capacity','stats.damage_dice_count','stats.damage_die_sides','stats.damage_bonus','stats.extra_damage_dice_count','stats.extra_damage_die_sides','stats.extra_damage_bonus','stats.damage','stats.leg_stability_bonus','stats.lift','stats.vertical_speed_ft','stats.propulsion_speed_ft','stats.ground_leap_ft','stats.air_burst_ft']);
 export function valuePolarity(path,value){
   if(typeof value!=='number'||!Number.isFinite(value)||value===0)return 'neutral';
   if(burdens.has(path))return value>0?'negative':'positive';

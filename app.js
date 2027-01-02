@@ -1,4 +1,4 @@
-import {categoryInfo,labelize,subcategoryLabel,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,operationalMountedComponents,flatTireProfile,flatTireRepairProjects,componentTraits,overviewTraits,missingWorkMaterials,resourceList,hitLocationTable,hitRange,visibleRepairProjects,legDamageCheckText,legStabilityTrait,legStabilityRule,balloonProfile,configurationOptions,mountConfiguration,isManipulator,isWeapon,isShield,isArmAttachment,shieldPower,protectionProfile,weaponArmId,meleeAttackPower,availableWeaponArms,weaponMountOperational,rangedMountBonus,weaponAttackBonus,rangedAttackPower,weaponMountModifiers,manipulatorActionText,physicalAbilityKeys,componentAbilityScore,abilityModifier,weaponAbilityProfile,weaponDamageBonus} from './model.js?v=ranged-modifiers-20270102';
+import {categoryInfo,labelize,subcategoryLabel,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,operationalMountedComponents,flatTireProfile,flatTireRepairProjects,componentTraits,overviewTraits,missingWorkMaterials,resourceList,hitLocationTable,hitRange,visibleRepairProjects,legDamageCheckText,legStabilityTrait,legStabilityRule,balloonProfile,configurationOptions,mountConfiguration,isManipulator,isWeapon,isShield,isArmAttachment,shieldPower,protectionProfile,weaponArmId,meleeAttackPower,availableWeaponArms,weaponMountOperational,rangedMountBonus,weaponAttackBonus,rangedAttackPower,weaponMountModifiers,manipulatorActionText,physicalAbilityKeys,componentAbilityScore,abilityModifier,weaponAbilityProfile,weaponDamageBonus} from './model.js?v=defense-modifiers-20270102';
 
 const SUPABASE_URL='https://ldvphdtvuwemmnolnsjy.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY='sb_publishable_KX1j-PNq_AylKzphq_YCUQ_uzAHvJMR';
@@ -303,7 +303,8 @@ function defenseActionText(c){
  const s=c.stats??{};
  if(isShield(c)){
   const bonus=Math.max(0,n(s.reaction_ac_bonus)),ranged=s.ranged_reaction_ac_bonus==null?null:Math.max(0,n(s.ranged_reaction_ac_bonus));
-  return 'When an attack hits, but before damage is rolled, use the linked operator’s reaction to gain +'+bonus+' AC against that attack'+(ranged!=null?' (+'+ranged+' AC instead against ranged attacks)':'')+'.'+(s.spell_save_advantage?' Alternatively, before rolling a saving throw against a magical attack, use the reaction to gain advantage on that saving throw.':'')+' Costs the mounted arm’s adjusted Energy Cost. Shield AC bonuses do not stack; use the highest bonus.';
+  const spell=Math.max(0,n(s.ranged_spell_reaction_ac_bonus));
+  return 'When an attack hits, but before damage is rolled, use the linked operator’s reaction to gain +'+bonus+' AC against that attack'+(ranged!=null?' (+'+ranged+' AC instead against ranged attacks)':'')+'.'+(spell?' Against a ranged spell attack, gain +'+((ranged??bonus)+spell)+' AC instead.':'')+(s.spell_save_advantage?' Alternatively, before rolling a saving throw against a magical attack, use the reaction to gain advantage on that saving throw.':'')+' Costs the mounted arm’s adjusted Energy Cost. Shield AC bonuses do not stack; use the highest bonus.';
  }
  if(s.reduction_dice_count!=null)return 'When the scraphulk would take damage, use the linked operator’s reaction to reduce the incoming damage by '+Math.max(0,n(s.reduction_dice_count))+'d'+Math.max(0,n(s.reduction_die_sides))+' (minimum 0).';
  return String(s.action_description??'').trim();
@@ -632,6 +633,7 @@ async function saveHulkName(form){
 function damageString(s){if(s.damage_dice_count==null||s.damage_die_sides==null)return '—';const b=n(s.damage_bonus);return s.damage_dice_count+'d'+s.damage_die_sides+(b>0?'+'+b:b<0?String(b):'')}
 function effectText(e){
  if(/^stats\.balloon_\d+_ruptured$/.test(e.path??'')&&e.op==='set')return (e.value?'Rupture':'Restore')+' Balloon #'+e.path.match(/\d+/)[0];
+ if(/^stats\.protection_\d+_spent$/.test(e.path??'')&&e.op==='set')return (e.value?'Spend':'Restore')+' Protective Layer #'+e.path.match(/\d+/)[0];
  if(e.path==='is_functional'&&e.op==='set')return e.value?'Restore Operation':'Disable Operation';
  if(e.path==='stats.mount_attack_disadvantage'&&e.op==='set')return e.value?'Mounted weapon attacks have disadvantage':'Restore normal mounted weapon attacks';
  if(e.path==='stats.grapple_advantage'&&e.op==='set')return e.value?'Advantage on Strength (Athletics) checks to grapple':'Remove advantage on grapple checks';
@@ -664,7 +666,13 @@ function renderTraits(c,meta){
  const addable=pending.filter(({e})=>e.path==='special_features'&&e.op==='append'&&e.value&&typeof e.value==='object');
  const active=current.map(f=>traitCard(f,removals.filter(({e})=>e.value===f.key).map(({p})=>'Can be removed: '+p.name)));
  // A modifier applies these effects to its compatible host, not to itself.
- const mods=c.slug==='expansion-cell'?[traitCard({name:'Capacity Extension',polarity:'positive',description:'Increases each working Battery or Capacitor capacity of the attached device by 3. Does not create a new type of storage or restore a damaged core.'})]:(c.modifier_effects??[]).map(e=>{
+ const defenseCopy={
+ 'reinforced-shield-rim':['Reinforced Shield Rim','The shield grants an additional +1 AC when activated, including against ranged attacks.'],
+ 'reflective-runic-inlay':['Reflective Runic Inlay','When the shield is activated against a ranged spell attack, it grants an additional +1 AC.'],
+ 'quick-release-mechanism':['Quick Release','Reduces the attached countermeasure’s base Energy Cost by 1 (minimum 1).'],
+ 'additional-protective-layer':['Additional Protective Layer','The attached device gains one additional expendable protective layer. A spent layer must be repaired before it can be used again or the modifier can be removed.']
+ }[c.slug];
+ const mods=defenseCopy?[traitCard({name:defenseCopy[0],polarity:'positive',description:defenseCopy[1]})]:c.slug==='expansion-cell'?[traitCard({name:'Capacity Extension',polarity:'positive',description:'Increases each working Battery or Capacitor capacity of the attached device by 3. Does not create a new type of storage or restore a damaged core.'})]:(c.modifier_effects??[]).map(e=>{
    if(e.op==='append'&&e.path==='special_features')return traitCard(traitInfo(e.value));
    const path=String(e.path??'');
    const polarity=changePolarity(e);
@@ -727,10 +735,10 @@ function salvagePanel(item){
 function modifierSlotCount(c){return c.kind==='device'?Math.max(0,Math.min(2,Math.floor(n(c.modifier_slots)))):0}
 function modifierCompatibilityText(c){
  const rules=c.compatibility??{},categories=(rules.categories??[]).map(x=>categoryInfo[x]?.[0]??labelize(x)),subcategories=(rules.subcategories??[]).map(labelize);
- const base=[...categories,...subcategories].join(' or ')||'Any device',restrict=[...(rules.tags??[]).map(t=>({mechanical_ground_drive:'Mechanical ground drives',mechanical_track:'Mechanical treads',pneumatic_tires:'Tires that can go flat',powered_propeller:'Powered only',cutting_edge_step:'Damage die below d12',ranged_attack_roll:'Uses attack rolls',mechanical_feeder:'Mechanical ammunition feed',recoil_compatible:'Mechanical projectile attack',tension_driven:'Tension-driven',barreled:'Barreled',sprayer:'Projector nozzle'})[t]??labelize(t)),...(rules.magical==null?[]:[rules.magical?'Magical only':'Non-magical only'])];
+ const base=[...categories,...subcategories].join(' or ')||'Any device',restrict=[...(rules.tags??[]).map(t=>({mechanical_ground_drive:'Mechanical ground drives',mechanical_track:'Mechanical treads',pneumatic_tires:'Tires that can go flat',powered_propeller:'Powered only',cutting_edge_step:'Damage die below d12',ranged_attack_roll:'Uses attack rolls',mechanical_feeder:'Mechanical ammunition feed',recoil_compatible:'Mechanical projectile attack',tension_driven:'Tension-driven',barreled:'Barreled',sprayer:'Projector nozzle',powered_countermeasure:'Powered only',layered_protection:'Buffer Shell, Reinforced Cage or Ablative Plating'})[t]??labelize(t)),...(rules.magical==null?[]:[rules.magical?'Magical only':'Non-magical only'])];
  return [base,...restrict].join(' · ');
 }
-function modifierEffectsText(c){return c.slug==='prototype-barrel'?'+30 ft. normal range · +60 ft. long range (if applicable)':c.slug==='station-coupler'?'1 shared control link':c.slug==='ejector-seat'?'Half-movement exit · 20 ft. landing':c.slug==='expansion-cell'?'+3 to each working storage capacity':c.slug==='auxiliary-flywheel'?'2 Energy on stall · Once per combat':c.slug==='emergency-bypass'?'Preserve 2 Energy on stall · Once per combat':(c.modifier_effects??[]).map(effectText).join(' · ')}
+function modifierEffectsText(c){return c.slug==='reinforced-shield-rim'?'+1 AC when activated':c.slug==='reflective-runic-inlay'?'+1 AC against ranged spell attacks when activated':c.slug==='quick-release-mechanism'?'−1 base Energy Cost':c.slug==='additional-protective-layer'?'+1 protective layer':c.slug==='prototype-barrel'?'+30 ft. normal range · +60 ft. long range (if applicable)':c.slug==='station-coupler'?'1 shared control link':c.slug==='ejector-seat'?'Half-movement exit · 20 ft. landing':c.slug==='expansion-cell'?'+3 to each working storage capacity':c.slug==='auxiliary-flywheel'?'2 Energy on stall · Once per combat':c.slug==='emergency-bypass'?'Preserve 2 Energy on stall · Once per combat':(c.modifier_effects??[]).map(effectText).join(' · ')}
 function slotOccupant(hostId,slot){return S.items.find(x=>x.state==='attached'&&x.parent_component_id===hostId&&Number(x.modifier_slot)===slot)}
 function canEditModifiers(host){return S.tab==='workshop'&&host?.state==='workshop'}
 function canChooseModifier(host){return canEditModifiers(host)&&modifierSlotCount(effectiveItem(host))>0}
@@ -774,7 +782,7 @@ function renderDetail(){
  if(blueprint){meta.location='Blueprint';meta.condition=S.preview.enabled?'Available':'Locked';meta.damaged=!S.preview.enabled;}
  const title=(meta.upgraded?'Upgraded ':'')+c.name;
  // Fabrication recipes belong only to blueprint previews and active builds, never salvage cards.
- const repairProjects=[...(!blueprint&&['workshop','storage','unclaimed'].includes(item.state)?flatTireRepairProjects(c):[]),...visibleRepairProjects(temp,projects,S.repairDefinitions,isDM())];
+ const repairProjects=[...(!blueprint&&['workshop','storage','unclaimed'].includes(item.state)?flatTireRepairProjects(c):[]),...visibleRepairProjects(temp,projects,S.repairDefinitions,isDM(),c)];
  const workProjects=[...repairProjects,...projects.filter(p=>p.action_type!=='repair'&&(p.action_type!=='fabricate'||blueprint||(!previews&&item.state==='building')))];
  const damageItem=isDM()&&!blueprint&&c.kind!=='modifier'&&['storage','workshop','installed','unclaimed'].includes(item.state)?item:null;
  const workHeading=item.state==='building'?'Construction':repairProjects.length&&workProjects.some(p=>p.action_type==='upgrade')?'Repairs & upgrades':repairProjects.length?'Repairs':'Upgrades';
@@ -795,7 +803,7 @@ function renderDetail(){
  if(configured){stats.push(salvageStat('Configuration',config.label,meta,[],'neutral'));if(c.subcategory==='propellers'&&config.value==='top')stats.push(salvageStat('Base Vertical Speed','5 ft.',meta,[],'positive'));}
  const detailMounted=!previews&&effectiveState(item)==='installed'?operationalMountedComponents(mountedComponents(S.items,S.projects)):[];
  const physicalAttack=weaponAbilityProfile(c,detailMounted),detailMount=weaponMountModifiers(c,detailMounted);
- const statLabels={mount_attack_bonus:'Mounted Attack Bonus',mount_melee_damage_bonus:'Mounted Melee Damage Bonus',mount_melee_reach_bonus_ft:'Mounted Melee Reach Bonus',grapple_reach_ft:'Grapple Reach',reaction_ac_bonus:'Reaction AC Bonus',ranged_reaction_ac_bonus:'Ranged Reaction AC Bonus',protection_slots:'Protective Layers',absorption_amount:'Damage Reduction',lift:'Lift',vertical_speed_ft:'Base Vertical Speed',propulsion_speed_ft:'Propulsion Speed',ground_leap_ft:'Ground Leap',air_burst_ft:'Horizontal Thrust',balloon_count:'Balloons',weight_capacity:'Capacity',base_ac:'Base AC',torque:'Torque',base_speed_ft:'Base Speed',range_ft:'Range',long_range_ft:'Long Range',area_size_ft:'Area Size',area_shape:'Area Shape',save_dc:'Save DC',save_ability:'Save Ability',attacks_per_activation:'Attacks per Activation',reach_ft:'Reach',attack_bonus:'Attack',efficiency:'Efficiency',energy_capacity:'Battery Capacity',protected_energy:'Protected Energy',operator_capacity:'Operators',occupant_size:'Occupant size',ac_bonus:'AC Bonus',tire_count:'Tires',vulnerability:'Vulnerability',};
+ const statLabels={mount_attack_bonus:'Mounted Attack Bonus',mount_melee_damage_bonus:'Mounted Melee Damage Bonus',mount_melee_reach_bonus_ft:'Mounted Melee Reach Bonus',grapple_reach_ft:'Grapple Reach',reaction_ac_bonus:'Reaction AC Bonus',ranged_reaction_ac_bonus:'Ranged Reaction AC Bonus',ranged_spell_reaction_ac_bonus:'Additional AC vs. Ranged Spells',protection_slots:'Protective Layers',absorption_amount:'Damage Reduction',lift:'Lift',vertical_speed_ft:'Base Vertical Speed',propulsion_speed_ft:'Propulsion Speed',ground_leap_ft:'Ground Leap',air_burst_ft:'Horizontal Thrust',balloon_count:'Balloons',weight_capacity:'Capacity',base_ac:'Base AC',torque:'Torque',base_speed_ft:'Base Speed',range_ft:'Range',long_range_ft:'Long Range',area_size_ft:'Area Size',area_shape:'Area Shape',save_dc:'Save DC',save_ability:'Save Ability',attacks_per_activation:'Attacks per Activation',reach_ft:'Reach',attack_bonus:'Attack',efficiency:'Efficiency',energy_capacity:'Battery Capacity',protected_energy:'Protected Energy',operator_capacity:'Operators',occupant_size:'Occupant size',ac_bonus:'AC Bonus',tire_count:'Tires',vulnerability:'Vulnerability',};
  for(const [k,v] of Object.entries(s)){
    // Booleans and arm-specific calculation fields are mechanics, not display
    // stats. Their effects are presented in natural-language traits and actions.
@@ -816,7 +824,7 @@ function renderDetail(){
      continue;
    }
    const mountBonus=k==='reach_ft'?detailMount.reach:0;
-   const display=mountBonus?(k.endsWith('_ft')?'':n(v)+mountBonus>=0?'+':'')+(n(v)+mountBonus)+(k.endsWith('_ft')?' ft.':'')+' (+'+mountBonus+' mount)':k==='lift'&&balloon?.loss?balloon.lift+' / '+v:k==='torque'&&tire?.loss?Math.max(0,n(v)-tire.loss)+' / '+v:k.endsWith('_ft')?v+' ft.':(['attack_bonus','ac_bonus','reaction_ac_bonus','ranged_reaction_ac_bonus','vulnerability','leg_stability_bonus','mount_attack_bonus','mount_melee_damage_bonus'].includes(k)&&v>=0?'+'+v:typeof v==='string'?labelize(v):v);
+   const display=mountBonus?(k.endsWith('_ft')?'':n(v)+mountBonus>=0?'+':'')+(n(v)+mountBonus)+(k.endsWith('_ft')?' ft.':'')+' (+'+mountBonus+' mount)':k==='lift'&&balloon?.loss?balloon.lift+' / '+v:k==='torque'&&tire?.loss?Math.max(0,n(v)-tire.loss)+' / '+v:k.endsWith('_ft')?v+' ft.':(['attack_bonus','ac_bonus','reaction_ac_bonus','ranged_reaction_ac_bonus','ranged_spell_reaction_ac_bonus','vulnerability','leg_stability_bonus','mount_attack_bonus','mount_melee_damage_bonus'].includes(k)&&v>=0?'+'+v:typeof v==='string'?labelize(v):v);
    stats.push(salvageStat(k==='lift'&&balloon?.loss?'Lift (current / base)':k==='torque'&&tire?.loss?'Torque (current / base)':statLabels[k]??labelize(k),display,meta,['stats.'+k],(k==='torque'&&tire?.loss||k==='lift'&&balloon?.loss)?'negative':valuePolarity('stats.'+k,mountBonus?n(v)+mountBonus:v)));
  }
  if(s.reduction_dice_count!=null&&s.reduction_die_sides!=null)stats.push(salvageStat('Damage Reduction',Math.max(0,n(s.reduction_dice_count))+'d'+Math.max(0,n(s.reduction_die_sides)),meta,['stats.reduction_dice_count','stats.reduction_die_sides'],'positive'));
@@ -847,7 +855,11 @@ function renderDetail(){
   const blocked=mountedWeapon?' disabled title="Remove the mounted '+(isShield(mountedWeapon.definition)?'shield':'weapon')+' first."':'';
   actions=btn('Send to Workshop','move',item.id,'secondary','data-destination="workshop"'+blocked)+btn('Send to Storage','move',item.id,'secondary','data-destination="storage"'+blocked);
  }
- else if(item.state==='attached'&&canEditModifiers(host))actions=btn('Remove from Component','remove-modifier',item.id,'','data-destination="workshop"')+btn('Remove to Storage','remove-modifier',item.id,'secondary','data-destination="storage"');
+ else if(item.state==='attached'&&canEditModifiers(host)){
+  const parent=effective(host,S.items,S.projects),profile=protectionProfile(parent),blocked=c.slug==='additional-protective-layer'&&profile?.spentSlots.includes(profile.count);
+  const lock=blocked?' disabled title="Repair the spent additional protective layer before removal."':'';
+  actions=btn('Remove from Component','remove-modifier',item.id,'','data-destination="workshop"'+lock)+btn('Remove to Storage','remove-modifier',item.id,'secondary','data-destination="storage"'+lock)+(blocked?'<p class="work-shortage">Repair the spent additional protective layer before removing this modifier.</p>':'');
+ }
  else if(item.state==='workshop'){
   if(!isModifier&&c.subcategory!=='operator_station'){
    if(isArmAttachment(c))actions=renderWeaponInstall(item,c,o);
@@ -857,7 +869,7 @@ function renderDetail(){
   actions+=btn('Return to Storage','move',item.id,'secondary','data-destination="storage"');
  }
  dc.innerHTML=`<div class="salvage-card category-${esc(c.category)}"><div class="salvage-close-wrap"><button class="close salvage-close" data-action="close" aria-label="Close">×</button></div>
- <div class="salvage-hero${c.kind==='modifier'&&c.category==='ranged'&&c.slug!=='prototype-barrel'?' wide-modifier-art':['power','movement','melee'].includes(c.category)&&c.kind==='modifier'?' square-power-art':''}">${image?`<img src="${esc(image)}" alt="${esc(c.name)}">`:`<div class="salvage-art-pending"><span aria-hidden="true">${esc(cat[1])}</span><small>Artwork pending</small></div>`}</div>
+ <div class="salvage-hero${c.kind==='modifier'&&(['ranged','defense'].includes(c.category))&&c.slug!=='prototype-barrel'?' wide-modifier-art':['power','movement','melee'].includes(c.category)&&c.kind==='modifier'?' square-power-art':''}">${image?`<img src="${esc(image)}" alt="${esc(c.name)}">`:`<div class="salvage-art-pending"><span aria-hidden="true">${esc(cat[1])}</span><small>Artwork pending</small></div>`}</div>
  <div class="detail-body salvage-body">
  <header class="salvage-heading">${host?`<div class="modifier-back">${btn('← Back to component','back-to-component',host.id,'secondary small')}<span class="muted small">${esc(cName(host))} · Modifier ${n(item.modifier_slot)}</span></div>`:''}<h2>${esc(title)}</h2><div class="salvage-state">${esc(meta.location)} <span class="status-dash">–</span> ${conditionText(meta)}</div><div class="detail-label">${esc(cat[0]+' · '+subcategoryLabel(c)+(isModifier?' · Modifier':''))}</div></header>
  ${item.state==='salvaged'?'<p class="salvage-destroyed">This component has been permanently destroyed and can no longer be used or collected.</p>':`<div class="detail-info salvage-stats">${stats.join('')}</div>
@@ -1162,7 +1174,7 @@ document.addEventListener('click',e=>{
    const preview=S.preview?.component, item=preview?.id===componentId?{...preview,definition:S.preview.definition}:perItem(componentId);
    if(!item||item.definition?.kind==='modifier'||!['unclaimed','storage','workshop','installed'].includes(item.state))return;
    const projects=preview?.id===componentId?S.preview.projects??[]:ownProjects(componentId);
-   const repair=visibleRepairProjects(item,projects,S.repairDefinitions,true).find(p=>p.id===id&&['healthy','completed'].includes(p.status));
+   const repair=visibleRepairProjects(item,projects,S.repairDefinitions,true,effective(item,S.items,S.projects)).find(p=>p.id===id&&['healthy','completed'].includes(p.status));
    if(!repair||repair.template&&!repair.canInflict)return;
    const card=item.state==='unclaimed'?item.card_token:null;
    b.disabled=true;
