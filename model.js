@@ -214,6 +214,15 @@ export function isArmAttachment(c){return isWeapon(c)||isShield(c)}
 export function weaponArmId(c){return isArmAttachment(c)?(c.stats?.arm_component_id??(c.state==='attached'?c.parent_component_id:null)):null}
 // An inoperable weapon still physically occupies its arm until removed.
 // Both kinds of weapon share the same single attachment.
+export function quickReleaseProfile(armId,items,projects){
+  const mounted=mountedComponents(items,projects).filter(c=>c.kind==='device');
+  const arm=mounted.find(c=>c.id===armId&&c.state==='installed'&&isManipulator(c)&&c.is_functional!==false&&c.special_features.some(f=>f.key==='quick_release_mount'));
+  if(!arm)return null;
+  const current=mounted.find(c=>isArmAttachment(c)&&weaponArmId(c)===arm.id)??null;
+  const blocked=Boolean(current&&isShield(current));
+  const options=blocked?[]:mounted.filter(c=>c.state==='installed'&&isWeapon(c)&&c.is_functional!==false&&!weaponArmId(c));
+  return {arm,current,blocked,options};
+}
 export function availableWeaponArms(items,projects){
   const mounted=mountedComponents(items,projects);
   const occupied=new Set(mounted.filter(isArmAttachment).map(weaponArmId).filter(Boolean));
@@ -547,7 +556,7 @@ export function valuePolarity(path,value){
 export function changePolarity(effect){
   if(effect.op==='restore')return 'positive';
   if(effect.op==='add'||effect.op==='step_damage_die')return valuePolarity(effect.path,Number(effect.value));
-  if(['is_functional','stats.extra_damage_enabled'].includes(effect.path)&&effect.op==='set')return effect.value?'positive':'negative';
+  if(['is_functional','stats.extra_damage_enabled','stats.grapple_advantage'].includes(effect.path)&&effect.op==='set')return effect.value?'positive':'negative';
   if(effect.path==='special_features'){
     if(effect.op==='append')return traitInfo(effect.value).polarity;
     if(effect.op==='remove_key'){

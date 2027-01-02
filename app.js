@@ -1,4 +1,4 @@
-import {categoryInfo,labelize,subcategoryLabel,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,operationalMountedComponents,flatTireProfile,flatTireRepairProjects,componentTraits,overviewTraits,missingWorkMaterials,resourceList,hitLocationTable,hitRange,visibleRepairProjects,legDamageCheckText,legStabilityTrait,legStabilityRule,balloonProfile,configurationOptions,mountConfiguration,isManipulator,isWeapon,isShield,isArmAttachment,shieldPower,protectionProfile,weaponArmId,meleeAttackPower,availableWeaponArms,weaponMountOperational,rangedMountBonus,weaponAttackBonus,rangedAttackPower,weaponMountModifiers,manipulatorActionText,physicalAbilityKeys,componentAbilityScore,abilityModifier,weaponAbilityProfile,weaponDamageBonus} from './model.js?v=modifier-card-style-20270102';
+import {categoryInfo,labelize,subcategoryLabel,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,operationalMountedComponents,flatTireProfile,flatTireRepairProjects,componentTraits,overviewTraits,missingWorkMaterials,resourceList,hitLocationTable,hitRange,visibleRepairProjects,legDamageCheckText,legStabilityTrait,legStabilityRule,balloonProfile,configurationOptions,mountConfiguration,isManipulator,isWeapon,isShield,isArmAttachment,shieldPower,protectionProfile,weaponArmId,meleeAttackPower,availableWeaponArms,weaponMountOperational,rangedMountBonus,weaponAttackBonus,rangedAttackPower,weaponMountModifiers,manipulatorActionText,physicalAbilityKeys,componentAbilityScore,abilityModifier,weaponAbilityProfile,weaponDamageBonus,quickReleaseProfile} from './model.js?v=utility-modifiers-20270102';
 
 const SUPABASE_URL='https://ldvphdtvuwemmnolnsjy.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY='sb_publishable_KX1j-PNq_AylKzphq_YCUQ_uzAHvJMR';
@@ -361,6 +361,11 @@ function overviewActions(items,projects){
    if(typeof s.action_description==='string'&&s.action_description.trim())return {...result,custom:s.action_description.trim()};
    return {...result,custom:String(s.action_description??'')};
  });
+ for(const arm of physical.filter(isManipulator)){
+   const profile=quickReleaseProfile(arm.id,items,projects);
+   if(!profile||profile.blocked)continue;
+   actions.push({id:arm.id,controlId:profile.current?.id??arm.id,quickRelease:true,name:'Quick Release ('+arm.name+')',cost:0,reaction:false,custom:'Fit a working chassis-mounted weapon onto this arm. Move its previous weapon, if any, to the chassis. Both weapons remain installed, and control links stay with their components. Uses the operator’s action.'});
+ }
  const totals=new Map(),seen=new Map();
  for(const a of actions)totals.set(a.name,(totals.get(a.name)??0)+1);
  return actions.map(a=>{
@@ -397,6 +402,7 @@ function functionOperatorNames(target){
 }
 function legDamageNotice(item){return legDamageCheckText(item,S.items,S.projects,functionOperatorNames('movement'));}
 function actionControlTarget(action){
+ if(action.controlId)return action.controlId;
  return perItem(action.id)?.definition?.category==='movement'||action.id==='vertical-movement'?'movement':action.id;
 }
 function operatorAssignment(names){
@@ -410,6 +416,7 @@ function componentOperatorNames(item,c){
  if(isManipulator(c)){
    const weapon=weaponOnArm(item.id);
    if(weapon)return functionOperatorNames(weapon.id);
+   if(c.special_features.some(f=>f.key==='quick_release_mount'))return functionOperatorNames(item.id);
  }
  if(['melee','ranged'].includes(c.category)||(typeof c.stats.action_description==='string'&&c.stats.action_description.trim())||
    installedStations().some(s=>(s.station_links??[]).includes(item.id)))return functionOperatorNames(item.id);
@@ -426,13 +433,13 @@ function stationTargets(){
  if(operationalMountedComponents(mountedComponents(S.items,S.projects)).some(x=>x.category==='movement'&&x.kind==='device')){
    actions.unshift(o.hasLiftSystems&&!o.hasGroundLocomotion?{id:'movement',name:'Vertical Movement',cost:o.verticalEnergy,custom:verticalActionText(o)}:o.hasPropellers&&!o.hasGroundLocomotion?{id:'movement',name:'Flying Speed',cost:o.flyingEnergy,custom:'Horizontal propulsion requires sufficient Lift.'}:{id:'movement',name:'Movement',cost:o.movementEnergy,custom:'Move up to '+o.speed+' ft. Torque '+o.torque+'; Total Weight '+o.weight+'.'+(o.hasClimbing?' Climbing Speed '+o.climbingSpeed+' ft.':'')});
  }
- return actions;
+ return actions.filter(a=>!a.quickRelease||!actions.some(x=>!x.quickRelease&&actionControlTarget(x)===actionControlTarget(a))).map(a=>a.quickRelease?{...a,id:actionControlTarget(a)}:a);
 }
 function stationActionRow(a){
  const cost=a.cost==null?'—':a.cost;
  const parts=a.id==='vertical-movement'?S.items.filter(x=>x.state==='installed'&&x.definition?.subcategory==='balloon'):a.id==='movement'?S.items.filter(x=>x.state==='installed'&&x.definition?.category==='movement'):[perItem(a.id)].filter(Boolean);
  const details=[...new Map(parts.map(effectiveItem).filter(p=>p.is_functional!==false).flatMap(c=>componentTraits(c,assignedOperatorName)).filter(t=>t.key!=='leg_stability'&&!(t.description&&a.afterHit?.includes(t.description))).map(t=>[t.key,t])).values()];
- return `<article class="hulk-trait station-action"><p><strong class="value-negative" title="Adjusted energy cost">⚡︎ ${esc(cost)}</strong> <strong><em>${esc(a.name)}.</em></strong> ${actionProfileHTML(a)}</p>${details.map(t=>`<p class="small"><strong>${esc(t.name)}.</strong> ${esc(t.description)}</p>`).join('')}${['movement','vertical-movement'].includes(a.id)?'':btn('View component','open',a.id,'secondary small')}</article>`;
+ return `<article class="hulk-trait station-action"><p><strong class="value-negative" title="Adjusted energy cost">⚡︎ ${esc(cost)}</strong> <strong><em>${esc(a.name)}.</em></strong> ${actionProfileHTML(a)}</p>${details.map(t=>`<p class="small"><strong>${esc(t.name)}.</strong> ${esc(t.description)}</p>`).join('')}${['movement','vertical-movement'].includes(a.id)?'':btn(a.quickRelease?'Exchange weapon':'View component','open',a.id,'secondary small')}</article>`;
 }
 function renderStationControls(item,c){
  const installing=item.state==='workshop',capacity=Math.max(1,Math.floor(n(c.stats.operator_capacity)||1));
@@ -451,14 +458,15 @@ function renderStation(){
  const seat=installedStations().find(s=>(s.operator_ids??[]).includes(S.userId));
  const header='<div class="toolbar"><h1>Operator Station</h1>'+btn('Open salvage card','scan','','secondary')+'</div>';
  if(!seat)return header+'<div class="panel empty"><h2>No station assigned</h2><p>Install an operator station from the Workshop and select your character, or ask your crew to assign you to an installed station.</p>'+btn('Refresh station','refresh-station-crew','','secondary')+'</div>';
- const c=effectiveItem(seat),functional=c.is_functional!==false,links=seat.station_links??[],actions=stationTargets().filter(a=>links.includes(a.id)),traits=functional?componentTraits(c,assignedOperatorName):[],other=(seat.operator_ids??[]).filter(id=>id!==S.userId);
+ const c=effectiveItem(seat),functional=c.is_functional!==false,links=seat.station_links??[],actions=stationTargets().filter(a=>links.includes(a.id)&&!a.quickRelease),traits=functional?componentTraits(c,assignedOperatorName):[],other=(seat.operator_ids??[]).filter(id=>id!==S.userId);
+ actions.push(...overviewActions(S.items,S.projects).filter(a=>a.quickRelease&&links.includes(actionControlTarget(a))));
  // Movement-linked stations also control special actions supplied by locomotion parts.
  if(links.includes('movement')){
    actions.push(...overviewActions(S.items,S.projects).filter(a=>perItem(a.id)?.definition?.category==='movement'));
    const o=computeOverview(S.items,S.projects);
    if(o.hasLiftSystems&&o.hasGroundLocomotion)actions.push({id:'vertical-movement',name:'Vertical Movement',cost:o.verticalEnergy,custom:verticalActionText(o)});
  }
- const modifierHosts=[seat.id,...S.items.filter(x=>x.state==='installed'&&(links.includes(x.id)||(links.includes('movement')&&x.definition?.category==='movement'))).map(x=>x.id)];
+ const modifierHosts=[seat.id,...S.items.filter(x=>x.state==='installed'&&(links.includes(x.id)||(links.includes('movement')&&x.definition?.category==='movement'))).map(x=>x.id),...S.items.filter(x=>x.state==='installed'&&links.includes(x.id)&&isArmAttachment(x.definition)).map(x=>weaponArmId(effectiveItem(x))).filter(Boolean)];
  const legParts=links.includes('movement')?S.items.filter(item=>item.state==='installed'&&legStabilityTrait(effectiveItem(item))):[];
  const legWarnings=legParts.map(item=>({name:cName(item),check:legDamageNotice(item)})).filter(x=>x.check);
  const stabilitySection=legParts.length?`<section class="hulk-traits"><h2>Stability</h2><p class="small">${esc(legStabilityRule)}</p>${legWarnings.map(x=>`<p class="notice error"><strong>${esc(x.name)}:</strong> ${esc(x.check)}</p>`).join('')}</section>`:'';
@@ -670,13 +678,20 @@ function renderTraits(c,meta){
  const addable=pending.filter(({e})=>e.path==='special_features'&&e.op==='append'&&e.value&&typeof e.value==='object');
  const active=current.map(f=>traitCard(f,removals.filter(({e})=>e.value===f.key).map(({p})=>'Can be removed: '+p.name)));
  // A modifier applies these effects to its compatible host, not to itself.
- const defenseCopy={
+ const modifierCopy={
+ 'reinforced-drive-cables':['Drive Cables','Increases the arm’s Strength score by 2.'],
+ 'telescoping-joint':['Extended Reach','Increases mounted melee weapon reach by 5 ft. and, if the arm has a gripper, its grapple, shove, and object-manipulation reach by 5 ft.'],
+ 'precision-gears':['Precision Gears','Grants a +1 bonus to attack rolls made with weapons mounted on the arm.'],
+ 'pressure-amplifier':['Pressure Amplifier','Grants a +2 bonus to damage rolls made with melee weapons mounted on the arm.'],
+ 'efficient-gearing':['Efficient Gearing','Reduces the arm’s base Energy Cost by 1 (minimum 1).'],
+ 'grappling-claw':['Secure Grip','The scraphulk has advantage on Strength (Athletics) checks made to grapple a target with this arm while it is free of weapons and shields.'],
+ 'retractable-mount':['Retractable Mount','Removes the Exposed trait from the attached arm.'],
  'reinforced-shield-rim':['Reinforced Shield Rim','The shield grants an additional +1 AC when activated, including against ranged attacks.'],
  'reflective-runic-inlay':['Reflective Runic Inlay','When the shield is activated against a ranged spell attack, it grants an additional +1 AC.'],
  'quick-release-mechanism':['Quick Release','Reduces the attached countermeasure’s base Energy Cost by 1 (minimum 1).'],
  'additional-protective-layer':['Additional Protective Layer','The attached device gains one additional expendable protective layer. A spent layer must be repaired before it can be used again or the modifier can be removed.']
  }[c.slug];
- const mods=defenseCopy?[traitCard({name:defenseCopy[0],polarity:'positive',description:defenseCopy[1]})]:c.slug==='expansion-cell'?[traitCard({name:'Capacity Extension',polarity:'positive',description:'Increases each working Battery or Capacitor capacity of the attached device by 3. Does not create a new type of storage or restore a damaged core.'})]:(c.modifier_effects??[]).map(e=>{
+ const mods=modifierCopy?[traitCard({name:modifierCopy[0],polarity:'positive',description:modifierCopy[1]})]:c.slug==='expansion-cell'?[traitCard({name:'Capacity Extension',polarity:'positive',description:'Increases each working Battery or Capacitor capacity of the attached device by 3. Does not create a new type of storage or restore a damaged core.'})]:(c.modifier_effects??[]).map(e=>{
    if(e.op==='append'&&e.path==='special_features')return traitCard(traitInfo(e.value));
    const path=String(e.path??'');
    const polarity=changePolarity(e);
@@ -738,11 +753,12 @@ function salvagePanel(item){
 }
 function modifierSlotCount(c){return c.kind==='device'?Math.max(0,Math.min(2,Math.floor(n(c.modifier_slots)))):0}
 function modifierCompatibilityText(c){
- const rules=c.compatibility??{},categories=(rules.categories??[]).map(x=>categoryInfo[x]?.[0]??labelize(x)),subcategories=(rules.subcategories??[]).map(labelize);
- const base=[...categories,...subcategories].join(' or ')||'Any device',restrict=[...(rules.tags??[]).map(t=>({mechanical_ground_drive:'Mechanical ground drives',mechanical_track:'Mechanical treads',pneumatic_tires:'Tires that can go flat',powered_propeller:'Powered only',cutting_edge_step:'Damage die below d12',ranged_attack_roll:'Uses attack rolls',mechanical_feeder:'Mechanical ammunition feed',recoil_compatible:'Mechanical projectile attack',tension_driven:'Tension-driven',barreled:'Barreled',sprayer:'Projector nozzle',powered_countermeasure:'Powered only',layered_protection:'Buffer Shell, Reinforced Cage or Ablative Plating'})[t]??labelize(t)),...(rules.magical==null?[]:[rules.magical?'Magical only':'Non-magical only'])];
+ const rules=c.compatibility??{},categories=(rules.categories??[]).map(x=>categoryInfo[x]?.[0]??labelize(x)),subcategories=(rules.subcategories??[]).map(x=>x==='manipulation'?'Manipulator':labelize(x));
+ const base=[...categories,...subcategories].join(' or ')||'Any device',restrict=[...(rules.tags??[]).map(t=>({mechanical_ground_drive:'Mechanical ground drives',mechanical_track:'Mechanical treads',pneumatic_tires:'Tires that can go flat',powered_propeller:'Powered only',cutting_edge_step:'Damage die below d12',ranged_attack_roll:'Uses attack rolls',mechanical_feeder:'Mechanical ammunition feed',recoil_compatible:'Mechanical projectile attack',tension_driven:'Tension-driven',barreled:'Barreled',sprayer:'Projector nozzle',powered_countermeasure:'Powered only',layered_protection:'Buffer Shell, Reinforced Cage or Ablative Plating',hydraulic_drive:'Hydraulic Arm or Colossus Arm',gripper:'Gripping arms',exposed_manipulator:'Exposed arms'})[t]??labelize(t)),...(rules.magical==null?[]:[rules.magical?'Magical only':'Non-magical only'])];
  return [base,...restrict].join(' · ');
 }
-function modifierEffectsText(c){return c.slug==='reinforced-shield-rim'?'+1 AC when activated':c.slug==='reflective-runic-inlay'?'+1 AC against ranged spell attacks when activated':c.slug==='quick-release-mechanism'?'−1 base Energy Cost':c.slug==='additional-protective-layer'?'+1 protective layer':c.slug==='prototype-barrel'?'+30 ft. normal range · +60 ft. long range (if applicable)':c.slug==='station-coupler'?'1 shared control link':c.slug==='ejector-seat'?'Half-movement exit · 20 ft. landing':c.slug==='expansion-cell'?'+3 to each working storage capacity':c.slug==='auxiliary-flywheel'?'2 Energy on stall · Once per combat':c.slug==='emergency-bypass'?'Preserve 2 Energy on stall · Once per combat':(c.modifier_effects??[]).map(effectText).join(' · ')}
+const utilityModifierSummaries={'reinforced-drive-cables':'+2 arm Strength','telescoping-joint':'+5 ft. melee and grapple reach (where applicable)','precision-gears':'+1 to hit with mounted weapons','reinforced-joints':'Durable','pressure-amplifier':'+2 mounted melee damage','efficient-gearing':'−1 base arm Energy Cost','grappling-claw':'Advantage on grapple checks','quick-release-mount':'Exchange mounted weapon · 0 Energy','retractable-mount':'Removes Exposed','safety-harness':'Advantage to remain seated','responsive-controls':'+2 Piloting (Wisdom) checks','arcane-control-crystal':'Reroll one operator’s Energy die · Once per round'};
+function modifierEffectsText(c){if(utilityModifierSummaries[c.slug])return utilityModifierSummaries[c.slug];return c.slug==='reinforced-shield-rim'?'+1 AC when activated':c.slug==='reflective-runic-inlay'?'+1 AC against ranged spell attacks when activated':c.slug==='quick-release-mechanism'?'−1 base Energy Cost':c.slug==='additional-protective-layer'?'+1 protective layer':c.slug==='prototype-barrel'?'+30 ft. normal range · +60 ft. long range (if applicable)':c.slug==='station-coupler'?'1 shared control link':c.slug==='ejector-seat'?'Half-movement exit · 20 ft. landing':c.slug==='expansion-cell'?'+3 to each working storage capacity':c.slug==='auxiliary-flywheel'?'2 Energy on stall · Once per combat':c.slug==='emergency-bypass'?'Preserve 2 Energy on stall · Once per combat':(c.modifier_effects??[]).map(effectText).join(' · ')}
 function slotOccupant(hostId,slot){return S.items.find(x=>x.state==='attached'&&x.parent_component_id===hostId&&Number(x.modifier_slot)===slot)}
 function canEditModifiers(host){return S.tab==='workshop'&&host?.state==='workshop'}
 function canChooseModifier(host){return canEditModifiers(host)&&modifierSlotCount(effectiveItem(host))>0}
@@ -774,6 +790,15 @@ function renderModifierPicker(){
    return `<button type="button" class="component-card category-${esc(m.category)}${modifierClass(m)}" data-action="assign-modifier" data-id="${esc(item.id)}"><span class="thumb">${img?`<img src="${esc(img)}" alt="">`:'⚙'}</span><span><span class="name">${modifierIcon(m)}${esc(m.name)}</span><span class="kind">${item.state==='storage'?'In Storage':'In Workshop'}</span><span class="meta">${esc(feature||'Compatible modifier')} · ${n(m.weight)} Wt · +${n(m.hp)} HP</span></span><span class="arrow" aria-hidden="true">›</span></button>`;
  }).join('')||'<div class="empty">No ready, unassigned compatible modifiers in Storage or Workshop.</div>'}</div></div>`;
  if(!dialog.open)dialog.showModal();
+}
+function renderQuickRelease(item){
+ const profile=quickReleaseProfile(item.id,S.items,S.projects);
+ if(!profile)return '';
+ const {current,blocked,options}=profile;
+ const note='<p class="muted small">Uses the controlling operator’s action. 0 Energy. Station links stay with their components.</p>';
+ if(blocked)return '<section class="panel"><h3>Quick Release</h3><p>Cannot exchange weapons while holding a shield.</p>'+note+'</section>';
+ if(!options.length)return '<section class="panel"><h3>Quick Release</h3><p>No working chassis-mounted weapon available.</p>'+note+'</section>';
+ return `<section class="panel"><h3>Quick Release</h3>${note}<form id="quick-release-form" class="form" data-arm="${esc(item.id)}" data-current="${esc(current?.id??'')}"><label>Chassis-mounted weapon<select name="weapon" required><option value="">Choose a weapon</option>${options.map(w=>`<option value="${esc(w.id)}">${esc(w.name)}</option>`).join('')}</select></label><button type="submit" class="btn">${current?'Exchange weapon':'Fit weapon'}</button></form></section>`;
 }
 function renderDetail(){
  if(S.modifierPicker&&!S.preview&&S.selected===S.modifierPicker.hostId){renderModifierPicker();return;}
@@ -893,6 +918,7 @@ function renderDetail(){
  ${balloon&&!previews&&item.state==='installed'?'<section class="tire-tracker"><h3>Balloon ruptures</h3>'+balloonCheckboxes(c)+'</section>':''}
  ${protection&&!previews&&item.state==='installed'?'<section class="tire-tracker"><h3>Protective layers</h3>'+protectiveCheckboxes(c)+'</section>':''}
  ${!previews&&item.state==='installed'&&isManipulator(c)?`<section class="panel"><h3>Mounted Weapon or Shield</h3>${weaponOnArm(item.id)?`<p>${esc(cName(weaponOnArm(item.id)))}</p>${btn(isShield(weaponOnArm(item.id).definition)?'View shield':'View weapon','open',weaponOnArm(item.id).id,'secondary small')}<p class="muted small">Remove the ${isShield(weaponOnArm(item.id).definition)?'shield':'weapon'} before moving this arm.</p>`:'<p class="muted">Empty</p>'}</section>`:''}
+ ${!previews&&item.state==='installed'&&isManipulator(c)?renderQuickRelease(item):''}
  ${renderModifierSlots(item,c,previews)}
  ${!previews&&c.kind==='device'&&c.subcategory==='operator_station'&&['workshop','installed'].includes(item.state)?renderStationControls(item,c):''}
  ${c.description&&!c.description.startsWith('Prototype')?`<p class="muted salvage-description">${esc(c.description)}</p>`:''}
@@ -1200,6 +1226,13 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('submit',e=>{
  const f=e.target;if(f.id==='join-form'){e.preventDefault();const submit=f.querySelector('button');submit.disabled=true;perform(async()=>{try{await join(f)}catch(x){showJoin(niceError(x));throw x}finally{submit.disabled=false}})}
+ else if(f.id==='quick-release-form'){
+   e.preventDefault();if(S.busy)return;
+   const arm=f.dataset.arm,current=f.dataset.current||null,incoming=String(new FormData(f).get('weapon')??'');
+   const profile=quickReleaseProfile(arm,S.items,S.projects);
+   if(!profile||(profile.current?.id??null)!==current||!profile.options.some(x=>x.id===incoming)){toast('The arm or weapon has changed. Choose an available weapon.',true);return;}
+   perform(async()=>{try{await rpc('quick_release_weapon',{p_team:S.member.team_id,p_arm:arm,p_incoming:incoming,p_expected_weapon:current});await refresh();if(dialog.open&&S.selected===arm)renderDetail();toast('Weapon mounted.');}catch(err){await refresh().catch(()=>{});if(dialog.open&&S.selected===arm)renderDetail();throw err;}});
+ }
  else if(f.id==='weapon-install-form'){
    e.preventDefault();if(S.busy)return;const id=f.dataset.component,item=perItem(id),choice=String(new FormData(f).get('mount')??'');
    if(!item||item.state!=='workshop'||!isArmAttachment(item.definition)||effectiveItem(item).is_functional===false||!((choice==='chassis'&&!isShield(item.definition))||availableWeaponArms(S.items,S.projects).some(a=>a.id===choice))){
