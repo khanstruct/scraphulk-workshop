@@ -225,10 +225,13 @@ export function weaponAttackBonus(c,mounted){
 export function manipulatorActionText(c){
   const s=c.stats??{};
   if(!s.grapple_reach_ft)return String(s.action_description??'');
-  return 'With an empty gripper, manipulate or lift an object, grapple a target within '+(Number(s.grapple_reach_ft)||5)+' ft., or attempt to shove it. Resolve grapple and shove checks normally using the operator’s Athletics and the scraphulk’s size; tournament protections still apply.'+
-    (s.grapple_advantage?' Advantage on grapple checks.':'')+(s.shove_advantage?' Advantage on shove checks.':'')+
-    (s.precise_manipulation?' Advantage on checks involving delicate manipulation.':'')+(s.heavy_lifting?' Can lift particularly heavy objects, at the DM’s discretion.':'')+
-    (s.flexible_manipulation?' Can manipulate objects around corners and through narrow openings.':'');
+  const reach=Math.max(0,Number(s.grapple_reach_ft)||5);
+  return 'The scraphulk attempts to grapple or shove one target within '+reach+' ft. of it, or lifts or manipulates an object within that reach. The arm must be free of weapons and shields. To grapple or shove a target, the operator makes a Strength (Athletics) check contested by the target’s Strength (Athletics) or Dexterity (Acrobatics) check. If the target is a scraphulk, its operator makes the check on its behalf. On a success, the scraphulk grapples the target, knocks it prone, or pushes it 5 ft. away, as appropriate.'+
+    (s.grapple_advantage?' The operator has advantage on Strength (Athletics) checks made to grapple a target with this arm.':'')+
+    (s.shove_advantage?' The operator also has advantage on Strength (Athletics) checks made to shove a target with this arm.':'')+
+    (s.precise_manipulation?' The operator has advantage on ability checks made to manipulate delicate objects with this arm.':'')+
+    (s.heavy_lifting?' The arm can lift unusually heavy objects, at the DM’s discretion.':'')+
+    (s.flexible_manipulation?' The arm can also reach around corners and through narrow openings.':'');
 }
 export function rangedAttackPower(c,mounted,efficiency){
   const weaponBase=c.stats?.action_energy_cost??c.base_energy_cost??null;
@@ -405,6 +408,31 @@ function assignedStationTrait(component,trait,resolveName){
   if(description===trait.description)description=seat+': '+description;
   return {...trait,description};
 }
+function manipulatorTrait(component,trait){
+  if(!isManipulator(component))return trait;
+  const s=component.stats??{},reach=Number(s.mount_melee_reach_bonus_ft)||0,damage=Number(s.mount_melee_damage_bonus)||0,attack=Number(s.mount_attack_bonus)||0;
+  const meleeReach=reach?'Melee weapon attacks made with a weapon mounted on this arm have their reach increased by '+reach+' ft.':'';
+  const meleeDamage=damage?'Melee weapon attacks made with a weapon mounted on this arm gain a +'+damage+' bonus to damage rolls.':'';
+  const accuracy=attack?'Attack rolls made with a weapon mounted on this arm gain an additional +'+attack+' bonus.':'';
+  const grapple=s.grapple_advantage?'The operator has advantage on Strength (Athletics) checks made to grapple a target with this arm.':'';
+  const shove=s.shove_advantage?'The operator has advantage on Strength (Athletics) checks made to shove a target with this arm.':'';
+  const heavy=s.heavy_lifting?'The arm can lift unusually heavy objects, at the DM’s discretion.':'';
+  const precision=s.precise_manipulation?'The operator has advantage on ability checks made to manipulate delicate objects with this arm.':'';
+  const flexible=s.flexible_manipulation?'The arm can reach around corners and through narrow openings to manipulate objects.':'';
+  const descriptions={
+    weapon_mount_only:['The scraphulk can use this mount to operate a weapon or shield. The mount cannot grapple, shove, lift, or manipulate objects.'],
+    gripping_claw:['While this arm has no weapon or shield mounted on it, the scraphulk can use it to grapple or shove a target, or to lift or manipulate an object.'],
+    hydraulic_force:[meleeDamage,grapple,heavy],
+    colossal_force:[meleeDamage,grapple,shove,heavy],
+    precision_articulation:[accuracy,precision],
+    telescoping_reach:[meleeReach,'The scraphulk can grapple a target within '+(Number(s.grapple_reach_ft)||5)+' ft. of it by using this arm.'],
+    flexible_articulation:[meleeReach,grapple,flexible],
+    arcane_articulation:[accuracy,'The arm is immune to faults that affect mechanical joints, but its arcane bindings can be disrupted.'],
+    misaligned_articulation:['Attack rolls made with a weapon mounted on this arm have disadvantage.']
+  };
+  const description=descriptions[trait.key]?.filter(Boolean).join(' ');
+  return description?{...trait,description}:trait;
+}
 export function componentTraits(component,resolveName){
   const tire=flatTireProfile(component);
   const protection=protectionProfile(component);
@@ -413,7 +441,7 @@ export function componentTraits(component,resolveName){
       const description=f.description.replace(/\s*Each flat tire reduces Torque(?: by [^.]+)?\./gi,'').trim();
       return {...f,description:(description?description+' ':'')+'Each flat tire reduces Torque.'};
     }
-    return assignedStationTrait(component,f,resolveName);
+    return assignedStationTrait(component,manipulatorTrait(component,f),resolveName);
   });
   if(tire?.flats>0)traits.push({key:'flat_tire_condition',name:'Flat Tire',polarity:'negative',
     description:`${tire.flats} of ${tire.count} tires flat. −${tire.loss} Torque (${tire.perTire} per flat tire).`});

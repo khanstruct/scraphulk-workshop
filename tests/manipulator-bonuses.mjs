@@ -10,7 +10,7 @@ assert.equal(weaponAttackBonus(ranged,[arm]),8);
 assert.equal(meleeAttackPower(melee,[arm],3).cost,2);
 assert.equal(rangedAttackPower(ranged,[arm],3).cost,5);
 assert.match(manipulatorActionText(arm),/15 ft\./);
-assert.match(manipulatorActionText(arm),/Advantage on grapple checks/);
+assert.match(manipulatorActionText(arm),/advantage on Strength \(Athletics\) checks made to grapple/);
 assert.equal(weaponMountModifiers(melee,[{...arm,stats:{...arm.stats,mount_attack_disadvantage:true}}]).disadvantage,true);
 assert.equal(meleeAttackPower(melee,[{...arm,is_functional:false}],3).available,false);
 assert.equal(weaponAttackBonus(ranged,[]),5);
