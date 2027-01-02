@@ -325,11 +325,21 @@ export function legDamageCheck(item,items,projects){
   const dc=otherLocomotion?Math.min(1,legsOnlyDC):legsOnlyDC;
   return {base,dc,otherLocomotion,reduction};
 }
-export function legDamageCheckText(item,items,projects){
+export const legStabilityRule='When a pair of legs becomes damaged, the operator controlling Movement must succeed on a Piloting (Wisdom) check or the scraphulk falls prone. The DC is listed in the damage warning and is reduced by 2 for each other undamaged pair of legs (4 for each pair of Colossus Legs). Other undamaged locomotion reduces the DC to a maximum of 1. If the DC is 0, no check is required.';
+export function legStabilityTrait(component){
+  if(component?.kind!=='device'||component.category!=='movement'||component.subcategory!=='legs')return null;
+  const dc=Number(component.stats?.leg_damage_dc),bonus=Number(component.stats?.leg_stability_bonus)||2;
+  if(!Number.isFinite(dc)||dc<=0)return null;
+  return {key:'leg_stability',name:'Stability',polarity:'neutral',
+    description:'When these legs become damaged, the operator controlling Movement must succeed on a DC '+dc+' Piloting (Wisdom) check or the scraphulk falls prone. Reduce the DC by 2 for each other undamaged pair of legs (4 for Colossus Legs). Other undamaged locomotion reduces the DC to a maximum of 1. If the DC is 0, no check is required. While undamaged, this pair of legs reduces the DC of other legs’ damage checks by '+bonus+'.'};
+}
+export function legDamageCheckText(item,items,projects,operatorNames=[]){
   const check=legDamageCheck(item,items,projects);
   if(!check)return '';
+  const names=[...new Set(operatorNames.filter(Boolean))];
+  const operator=names.length===1?names[0]:names.length>1?'One of the assigned Movement operators ('+names.join(', ')+')':'The operator controlling Movement';
   return check.dc===0?'When damaged: no Piloting check required (stable support).':
-    'When damaged: DC '+check.dc+' Piloting (Wisdom) check or fall prone.';
+    'When damaged: '+operator+' must succeed on a DC '+check.dc+' Piloting (Wisdom) check or the scraphulk falls prone.';
 }
 export function statChanges(meta,paths){
   const matches=p=>(p.effects??[]).some(e=>paths.includes(e.path));
@@ -477,6 +487,8 @@ export function componentTraits(component,resolveName){
     }
     return assignedStationTrait(component,manipulatorTrait(component,f),resolveName);
   });
+  const stability=legStabilityTrait(component);
+  if(stability)traits.push(stability);
   if(tire?.flats>0)traits.push({key:'flat_tire_condition',name:'Flat Tire',polarity:'negative',
     description:`${tire.flats} of ${tire.count} tires flat. −${tire.loss} Torque (${tire.perTire} per flat tire).`});
   if(protection)traits.push({key:'protective_layer',name:protection.mode==='damage'?'Ablative Protection':'Component Protection',polarity:protection.remaining?'positive':'negative',
@@ -491,12 +503,14 @@ export function overviewTraits(items,projects,resolveName){
       // The Overview has one combined flat-tire condition; individual losses
       // are shown in the separate wheel-pair trackers.
       if(trait.key==='flat_tire_condition')continue;
+      if(trait.key==='leg_stability')continue; // one shared rule; individual DCs are shown in Damage
       if(trait.key==='protective_layer')continue; // shown with persistent layer checkboxes
       const key=JSON.stringify([trait.key,trait.name,trait.description,trait.polarity]);
       if(!grouped.has(key))grouped.set(key,{...trait,sources:[]});
       grouped.get(key).sources.push({id:component.id,name:component.name});
     }
   }
+  if(mountedComponents(items,projects).some(c=>legStabilityTrait(c)))grouped.set('leg_stability',{key:'leg_stability',name:'Stability',polarity:'neutral',description:legStabilityRule,sources:[]});
   const tires=mounted.map(flatTireProfile).filter(Boolean);
   const flats=tires.reduce((sum,t)=>sum+t.flats,0);
   if(flats){
