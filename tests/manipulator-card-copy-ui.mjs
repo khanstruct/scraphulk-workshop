@@ -32,7 +32,7 @@ for(const state of ['storage','workshop','installed']){
  assert.doesNotMatch(detail.innerHTML,/With an empty gripper, can/);
  assert.match(detail.innerHTML,/Melee weapon attacks made with a weapon mounted on this arm have their reach increased by 5 ft\./);
  assert.match(detail.innerHTML,/The scraphulk attempts to grapple or shove one target within 10 ft\./);
- assert.match(detail.innerHTML,/The operator has advantage on Strength \(Athletics\) checks/);
+ assert.match(detail.innerHTML,/The scraphulk has advantage on Strength \(Athletics\) checks/);
 }
 for(const render of [renderOverview,renderStation]){
  assert.match(render(),/The scraphulk attempts to grapple or shove one target within 10 ft\./);
@@ -52,3 +52,30 @@ assert.match(renderOverview(),/Attack rolls made with this arm have disadvantage
 S.selected=lance.id;renderDetail();
 assert.match(detail.innerHTML,/15 ft\. \(\+5 mount\)/);
 console.log('Manipulator detail, traits, station, mounted reach, and damage repair copy verified.');
+// The live catalogue now supplies physical scores. Verify the stat block,
+// mounted rapier selection, and Station display all use the same calculation.
+arm.definition.stats.strength=12;
+arm.definition.stats.mount_attack_disadvantage=false;
+S.projects=[];
+const chassis=device('frame','Iron Frame','structure','chassis',{strength:16,constitution:14,base_ac:12,weight_capacity:30});
+const wheels=device('wheels','Wheels','movement','wheels',{dexterity:18,base_speed_ft:20,torque:30,tire_count:2});
+const armor=device('plate','Plate','structure','armor',{constitution:16});
+S.items.push(chassis,wheels,armor);
+const rapier=device('rapier','Forged Rapier','melee','piercing',{arm_component_id:arm.id,reach_ft:5,attack_bonus:4,damage_dice_count:2,damage_die_sides:6,damage_type:'piercing'},{},{special_features:[{key:'finesse',name:'Finesse',description:'Use the higher of Strength or Dexterity.',polarity:'positive'}]});
+S.items=S.items.filter(x=>x.id!==lance.id).concat(rapier);seat.station_links=[rapier.id];
+const overview=renderOverview();
+assert.match(overview,/Physical ability scores/);
+assert.match(overview,/<dt>STR<\/dt><dd[^>]*>14<span[^>]*>\(\+2\)/);
+assert.match(overview,/<dt>DEX<\/dt><dd[^>]*>18<span[^>]*>\(\+4\)/);
+assert.match(overview,/<dt>CON<\/dt><dd[^>]*>15<span[^>]*>\(\+2\)/);
+for(const render of [renderOverview,renderStation]){
+ assert.match(render(),/Forged Rapier\.<\/em><\/strong> <em>Melee Weapon Attack:<\/em> \+8 to hit, reach 10 ft\./);
+ assert.match(render(),/2d6 \+ 4 piercing damage/);
+}
+S.selected=rapier.id;renderDetail();
+assert.match(detail.innerHTML,/\+8 \(\+4 DEX\)/);
+assert.match(detail.innerHTML,/2d6\+4 \(\+4 DEX\)/);
+S.selected=arm.id;renderDetail();
+assert.match(detail.innerHTML,/Strength/);
+assert.match(detail.innerHTML,/12 \(\+1\)/);
+console.log('Physical ability UI and Finesse weapon totals verified.');

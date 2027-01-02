@@ -280,3 +280,5 @@
 
 /* Operator assignments are a distinct, readable line on functions and cards. */
 .operator-assignment{display:block;font:500 12px/1.35 system-ui,sans-serif;color:var(--muted);margin-top:4px;overflow-wrap:anywhere}.operator-assignment.value-negative{font-weight:700}.component-card .operator-assignment{font-size:11px;margin-top:0;margin-bottom:3px}.hulk-core-stat .operator-assignment{margin-top:6px;font-size:11px}.unassigned-functions{overflow-wrap:anywhere}
+
+.hulk-abilities{margin:14px 0 0}.hulk-abilities .ability-modifier{display:block;font-family:system-ui,sans-serif;font-size:14px;font-weight:650;line-height:1.3;margin-top:3px}

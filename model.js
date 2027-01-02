@@ -99,6 +99,22 @@ export function mountConfiguration(c){
   const options=configurationOptions(c);
   return options.find(x=>x.value===c?.stats?.mount_configuration)??options[0]??null;
 }
+export const physicalAbilityKeys=['strength','dexterity','constitution'];
+export function abilityModifier(score){
+  return score==null||!Number.isFinite(Number(score))?0:Math.floor((Number(score)-10)/2);
+}
+export function componentAbilityScore(component,key){
+  const score=component?.stats?.[key];
+  return score!=null&&Number.isFinite(Number(score))?Math.max(1,Math.floor(Number(score))):null;
+}
+export function physicalAbilityScores(mounted){
+  const working=operationalMountedComponents(mounted??[]).filter(c=>c.kind==='device');
+  return Object.fromEntries(physicalAbilityKeys.map(key=>{
+    const ratings=working.map(c=>componentAbilityScore(c,key)).filter(score=>score!=null);
+    const score=ratings.length?Math.floor(ratings.reduce((sum,n)=>sum+n,0)/ratings.length):null;
+    return [key,{score,modifier:abilityModifier(score),count:ratings.length}];
+  }));
+}
 export function computeOverview(items,projects){
   const installed=mountedComponents(items,projects);
   const byId=new Map(installed.map(x=>[x.id,x]));
@@ -174,7 +190,7 @@ export function computeOverview(items,projects){
   const hp=operational.reduce((s,x)=>s+x.hp,0);
   const ac=chassis?(Number(chassis.stats.base_ac)||0)+operational.reduce((s,x)=>s+(Number(x.stats.ac_bonus)||0),0):null;
   const sum=(key,sub)=>devices.filter(x=>Array.isArray(sub)?sub.includes(x.subcategory):x.subcategory===sub).reduce((s,x)=>s+(Number(x.stats[key])||0),0);
-  return {hp,ac,capacity,load,weight,torque,nominalTorque,tireLoss,hasBalloons:mountedBalloons.length>0,hasRotors:mountedRotors.length>0,hasLiftSystems,hasPropellers:mountedPropellers.some(c=>mountConfiguration(c)?.value==='rear'),canFly:verticalValid,canGroundMove:valid,flyingSpeed,flyingEnergy,lift,maxLift,passiveLift,poweredLift,rotorEnergy,rotorRequired,verticalBaseSpeed,verticalSpeed,verticalEnergy,fallRisk,fallReduction,hasGroundLocomotion:physicalDevices.some(c=>c.category==='movement'&&['legs','wheels','treads'].includes(c.subcategory)),speed,hasClimbing:climbFactor>0,climbFactor,climbingSpeed,efficiency,movementBaseEnergy,movementEnergy,
+  return {abilities:physicalAbilityScores(installed),hp,ac,capacity,load,weight,torque,nominalTorque,tireLoss,hasBalloons:mountedBalloons.length>0,hasRotors:mountedRotors.length>0,hasLiftSystems,hasPropellers:mountedPropellers.some(c=>mountConfiguration(c)?.value==='rear'),canFly:verticalValid,canGroundMove:valid,flyingSpeed,flyingEnergy,lift,maxLift,passiveLift,poweredLift,rotorEnergy,rotorRequired,verticalBaseSpeed,verticalSpeed,verticalEnergy,fallRisk,fallReduction,hasGroundLocomotion:physicalDevices.some(c=>c.category==='movement'&&['legs','wheels','treads'].includes(c.subcategory)),speed,hasClimbing:climbFactor>0,climbFactor,climbingSpeed,efficiency,movementBaseEnergy,movementEnergy,
     battery:sum('energy_capacity',['energy_storage','battery']),capacitor:sum('protected_energy',['energy_storage','capacitor']),operators:sum('operator_capacity','operator_station'),missing,warnings};
 }
 export function energyCost(base,efficiency){return base==null?null:Number(base)===0?0:Math.max(1,base-efficiency)}
@@ -218,20 +234,37 @@ export function weaponMountModifiers(c,mounted){
 export function rangedMountBonus(c,mounted){
   return c?.category==='ranged'?weaponMountModifiers(c,mounted).attack:0;
 }
+export function weaponAbilityProfile(c,mounted){
+  const scores=physicalAbilityScores(mounted),dexterity=scores.dexterity;
+  if(c?.category==='ranged')return {ability:'DEX',score:dexterity.score,modifier:dexterity.modifier,attack:dexterity.modifier,damage:0};
+  if(c?.category!=='melee')return {ability:null,score:null,modifier:0,attack:0,damage:0};
+  // An arm uses its own STR; a fixed weapon is driven by the chassis.
+  const host=weaponArmId(c)?workingWeaponArm(c,mounted):mounted.find(x=>x.kind==='device'&&x.category==='structure'&&x.subcategory==='chassis'&&x.is_functional!==false);
+  const strength=componentAbilityScore(host,'strength'),modifier=abilityModifier(strength);
+  const finesse=(c.special_features??[]).some(f=>f.key==='finesse')||c.stats?.finesse===true;
+  const dexWins=finesse&&dexterity.score!=null&&(strength==null||dexterity.modifier>modifier);
+  const used=dexWins?dexterity.modifier:modifier;
+  return {ability:dexWins?'DEX':'STR',score:dexWins?dexterity.score:strength,modifier:used,attack:used,damage:used};
+}
 export function weaponAttackBonus(c,mounted){
   if(c?.stats?.attack_bonus==null||!Number.isFinite(Number(c.stats.attack_bonus)))return null;
-  return Number(c.stats.attack_bonus)+weaponMountModifiers(c,mounted).attack;
+  return Number(c.stats.attack_bonus)+weaponMountModifiers(c,mounted).attack+weaponAbilityProfile(c,mounted).attack;
+}
+export function weaponDamageBonus(c,mounted){
+  return (Number(c?.stats?.damage_bonus)||0)+weaponMountModifiers(c,mounted).damage+weaponAbilityProfile(c,mounted).damage;
 }
 export function manipulatorActionText(c){
   const s=c.stats??{};
   if(!s.grapple_reach_ft)return String(s.action_description??'');
   const reach=Math.max(0,Number(s.grapple_reach_ft)||5);
-  return 'The scraphulk attempts to grapple or shove one target within '+reach+' ft. of it, or lifts or manipulates an object within that reach. The arm must be free of weapons and shields. To grapple or shove a target, the operator makes a Strength (Athletics) check contested by the target’s Strength (Athletics) or Dexterity (Acrobatics) check. If the target is a scraphulk, its operator makes the check on its behalf. On a success, the scraphulk grapples the target, knocks it prone, or pushes it 5 ft. away, as appropriate.'+
-    (s.grapple_advantage?' The operator has advantage on Strength (Athletics) checks made to grapple a target with this arm.':'')+
-    (s.shove_advantage?' The operator also has advantage on Strength (Athletics) checks made to shove a target with this arm.':'')+
-    (s.precise_manipulation?' The operator has advantage on ability checks made to manipulate delicate objects with this arm.':'')+
+  const strength=componentAbilityScore(c,'strength'),mod=abilityModifier(strength);
+  const armStrength=strength==null?'this arm’s Strength modifier':'this arm’s Strength modifier ('+(mod>=0?'+':'')+mod+')';
+  return 'The scraphulk attempts to grapple or shove one target within '+reach+' ft. of it, or lifts or manipulates an object within that reach. The arm must be free of weapons and shields. The scraphulk makes a Strength (Athletics) check using '+armStrength+', contested by the target’s Strength (Athletics) or Dexterity (Acrobatics) check. A target scraphulk uses its own Strength or Dexterity modifier. On a successful grapple, the target is grappled. On a successful shove, the target is knocked prone or pushed 5 ft. away.'+
+    (s.grapple_advantage?' The scraphulk has advantage on Strength (Athletics) checks made to grapple a target with this arm.':'')+
+    (s.shove_advantage?' The scraphulk has advantage on Strength (Athletics) checks made to shove a target with this arm.':'')+
+    (s.precise_manipulation?' The scraphulk has advantage on ability checks made to manipulate delicate objects with this arm.':'')+
     (s.heavy_lifting?' The arm can lift unusually heavy objects, at the DM’s discretion.':'')+
-    (s.flexible_manipulation?' The arm can also reach around corners and through narrow openings.':'');
+    (s.flexible_manipulation?' The arm can reach around corners and through narrow openings.':'');
 }
 export function rangedAttackPower(c,mounted,efficiency){
   const weaponBase=c.stats?.action_energy_cost??c.base_energy_cost??null;
@@ -328,6 +361,7 @@ export const featureInfo={
   exposed_operator:['Exposed','negative'],
   fragile:['Fragile','negative'],
   durable:['Durable','positive'],
+  finesse:['Finesse','positive'],
   battery:['Energy Storage','positive'],
   ignore_difficult_terrain:['Terrain Adaptation','positive'],
   unstable_firing:['Unstable Firing','negative'],
@@ -414,10 +448,10 @@ function manipulatorTrait(component,trait){
   const meleeReach=reach?'Melee weapon attacks made with a weapon mounted on this arm have their reach increased by '+reach+' ft.':'';
   const meleeDamage=damage?'Melee weapon attacks made with a weapon mounted on this arm gain a +'+damage+' bonus to damage rolls.':'';
   const accuracy=attack?'Attack rolls made with a weapon mounted on this arm gain an additional +'+attack+' bonus.':'';
-  const grapple=s.grapple_advantage?'The operator has advantage on Strength (Athletics) checks made to grapple a target with this arm.':'';
-  const shove=s.shove_advantage?'The operator has advantage on Strength (Athletics) checks made to shove a target with this arm.':'';
+  const grapple=s.grapple_advantage?'The scraphulk has advantage on Strength (Athletics) checks made to grapple a target with this arm.':'';
+  const shove=s.shove_advantage?'The scraphulk has advantage on Strength (Athletics) checks made to shove a target with this arm.':'';
   const heavy=s.heavy_lifting?'The arm can lift unusually heavy objects, at the DM’s discretion.':'';
-  const precision=s.precise_manipulation?'The operator has advantage on ability checks made to manipulate delicate objects with this arm.':'';
+  const precision=s.precise_manipulation?'The scraphulk has advantage on ability checks made to manipulate delicate objects with this arm.':'';
   const flexible=s.flexible_manipulation?'The arm can reach around corners and through narrow openings to manipulate objects.':'';
   const descriptions={
     weapon_mount_only:['The scraphulk can use this mount to operate a weapon or shield. The mount cannot grapple, shove, lift, or manipulate objects.'],
@@ -474,7 +508,7 @@ export function overviewTraits(items,projects,resolveName){
 }
 // A positive cost is a burden; a positive capability is a benefit.
 const burdens=new Set(['weight','base_energy_cost','adjusted_energy_cost','stats.energy_cost','stats.transport_weight','stats.transport_weight_bonus','stats.vulnerability','stats.leg_damage_dc','stats.action_energy_cost']);
-const capabilities=new Set(['stats.mount_attack_bonus','stats.mount_melee_damage_bonus','stats.mount_melee_reach_bonus_ft','stats.grapple_reach_ft','hp','stats.base_ac','stats.ac_bonus','stats.reaction_ac_bonus','stats.ranged_reaction_ac_bonus','stats.reduction_dice_count','stats.reduction_die_sides','stats.protection_slots','stats.absorption_amount','stats.weight_capacity','stats.torque','stats.base_speed_ft','stats.range_ft','stats.long_range_ft','stats.area_size_ft','stats.save_dc','stats.attacks_per_activation','stats.reach_ft','stats.attack_bonus','stats.efficiency','stats.energy_capacity','stats.protected_energy','stats.operator_capacity','stats.damage_dice_count','stats.damage_die_sides','stats.damage_bonus','stats.extra_damage_dice_count','stats.extra_damage_die_sides','stats.extra_damage_bonus','stats.damage','stats.leg_stability_bonus','stats.lift','stats.vertical_speed_ft','stats.propulsion_speed_ft','stats.ground_leap_ft','stats.air_burst_ft']);
+const capabilities=new Set(['stats.strength','stats.dexterity','stats.constitution','stats.mount_attack_bonus','stats.mount_melee_damage_bonus','stats.mount_melee_reach_bonus_ft','stats.grapple_reach_ft','hp','stats.base_ac','stats.ac_bonus','stats.reaction_ac_bonus','stats.ranged_reaction_ac_bonus','stats.reduction_dice_count','stats.reduction_die_sides','stats.protection_slots','stats.absorption_amount','stats.weight_capacity','stats.torque','stats.base_speed_ft','stats.range_ft','stats.long_range_ft','stats.area_size_ft','stats.save_dc','stats.attacks_per_activation','stats.reach_ft','stats.attack_bonus','stats.efficiency','stats.energy_capacity','stats.protected_energy','stats.operator_capacity','stats.damage_dice_count','stats.damage_die_sides','stats.damage_bonus','stats.extra_damage_dice_count','stats.extra_damage_die_sides','stats.extra_damage_bonus','stats.damage','stats.leg_stability_bonus','stats.lift','stats.vertical_speed_ft','stats.propulsion_speed_ft','stats.ground_leap_ft','stats.air_burst_ft']);
 export function valuePolarity(path,value){
   if(typeof value!=='number'||!Number.isFinite(value)||value===0)return 'neutral';
   if(burdens.has(path))return value>0?'negative':'positive';

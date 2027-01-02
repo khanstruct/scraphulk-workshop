@@ -1,4 +1,4 @@
-import {categoryInfo,labelize,subcategoryLabel,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,operationalMountedComponents,flatTireProfile,flatTireRepairProjects,componentTraits,overviewTraits,missingWorkMaterials,resourceList,hitLocationTable,hitRange,visibleRepairProjects,legDamageCheckText,balloonProfile,configurationOptions,mountConfiguration,isManipulator,isWeapon,isShield,isArmAttachment,shieldPower,protectionProfile,weaponArmId,meleeAttackPower,availableWeaponArms,weaponMountOperational,rangedMountBonus,weaponAttackBonus,rangedAttackPower,weaponMountModifiers,manipulatorActionText} from './model.js?v=manipulator-card-copy-20270101b';
+import {categoryInfo,labelize,subcategoryLabel,effective,computeOverview,energyCost,compatibility,cardPresentation,statChanges,traitInfo,valuePolarity,changePolarity,mountedComponents,operationalMountedComponents,flatTireProfile,flatTireRepairProjects,componentTraits,overviewTraits,missingWorkMaterials,resourceList,hitLocationTable,hitRange,visibleRepairProjects,legDamageCheckText,balloonProfile,configurationOptions,mountConfiguration,isManipulator,isWeapon,isShield,isArmAttachment,shieldPower,protectionProfile,weaponArmId,meleeAttackPower,availableWeaponArms,weaponMountOperational,rangedMountBonus,weaponAttackBonus,rangedAttackPower,weaponMountModifiers,manipulatorActionText,physicalAbilityKeys,componentAbilityScore,abilityModifier,weaponAbilityProfile,weaponDamageBonus} from './model.js?v=physical-abilities-20270101';
 
 const SUPABASE_URL='https://ldvphdtvuwemmnolnsjy.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY='sb_publishable_KX1j-PNq_AylKzphq_YCUQ_uzAHvJMR';
@@ -115,7 +115,24 @@ function collectedResourceText(result){
 }
 let resourceQueue=Promise.resolve();
 function effectiveState(c){return c.state==='attached'?perItem(c.parent_component_id)?.state??'attached':c.state}
+const signedBonus=v=>(v>=0?'+':'−')+Math.abs(v);
+const abilityTone=mod=>mod>0?'positive':mod<0?'negative':'neutral';
+const abilityText=score=>score==null?'—':score+' ('+signedBonus(abilityModifier(score))+')';
 function statSummary(c){
+ const active=effectiveState(c)==='installed'&&c.is_functional!==false;
+ let display=c;
+ if(active&&isWeapon(c)){
+   const mounted=operationalMountedComponents(mountedComponents(S.items,S.projects)),mods=weaponMountModifiers(c,mounted);
+   display={...c,stats:{...c.stats,damage_bonus:weaponDamageBonus(c,mounted)}};
+   if(c.category==='melee'&&c.stats.reach_ft!=null)display.stats.reach_ft=n(c.stats.reach_ft)+mods.reach;
+ }
+ const scores=physicalAbilityKeys.map(key=>{
+   const score=componentAbilityScore(c,key);
+   return score==null||c.is_functional===false?null:key.slice(0,3).toUpperCase()+' '+abilityText(score);
+ }).filter(Boolean);
+ return [componentStatSummary(display),...scores].filter(Boolean).join(' · ');
+}
+function componentStatSummary(c){
  const s=c.stats;
  if(c.is_functional===false&&['installed','attached'].includes(c.state))return c.weight+' Wt · Inoperable';
  if(c.kind==='modifier')return 'Transferable modifier';
@@ -160,11 +177,20 @@ function renderWeaponInstall(item,c,o){
  const arms=availableWeaponArms(S.items,S.projects);
  const disabled=c.is_functional===false?' disabled':'',melee=c.category==='melee',shield=isShield(c);
  const hasAttack=c.stats.attack_bonus!=null&&Number.isFinite(Number(c.stats.attack_bonus));
- const chassisLabel=melee?'Chassis — requires a 10 ft. charge':'Chassis — ⚡ '+(rangedAttackPower({...c,stats:{...c.stats,arm_component_id:null}},[],o.efficiency).cost??'—')+' Energy';
+ const mounted=operationalMountedComponents(mountedComponents(S.items,S.projects));
+ const chassisWeapon={...c,stats:{...c.stats,arm_component_id:null}};
+ const mountPreview=weapon=>{
+   const rating=weaponAbilityProfile(weapon,mounted);
+   if(!hasAttack||rating.score==null)return null;
+   const hit=weaponAttackBonus(weapon,mounted),damage=weaponDamageBonus(weapon,mounted);
+   return ' · '+signedBonus(hit)+' to hit'+(melee&&weapon.stats.damage_dice_count!=null?' · '+damageString({...weapon.stats,damage_bonus:damage})+' damage':'')+' ('+rating.ability+')';
+ };
+ const chassisLabel=(melee?'Chassis — requires a 10 ft. charge':'Chassis — ⚡ '+(rangedAttackPower(chassisWeapon,[],o.efficiency).cost??'—')+' Energy')+(mountPreview(chassisWeapon)??'');
  return `<form id="weapon-install-form" class="form" data-component="${esc(item.id)}" style="width:100%"><label>Mounting location<select name="mount" required${disabled}><option value="">${shield?'Choose an available arm':'Choose where to mount this weapon'}</option>${shield?'':`<option value="chassis">${esc(chassisLabel)}</option>`}${arms.map(a=>{
    const cost=melee||shield?energyCost(a.base_energy_cost,o.efficiency):rangedAttackPower({...c,stats:{...c.stats,arm_component_id:a.id}},[a],o.efficiency).cost;
-   const bonuses=weaponMountModifiers({...c,stats:{...c.stats,arm_component_id:a.id}},[a]);
-   return `<option value="${esc(a.id)}">${esc(armMountName(a.id)+' — ⚡ '+(cost??'—')+' Energy'+(!shield&&hasAttack&&bonuses.attack?' · +'+bonuses.attack+' to hit':'')+(melee&&bonuses.damage?' · +'+bonuses.damage+' damage':'')+(melee&&bonuses.reach?' · +'+bonuses.reach+' ft. reach':'')+(hasAttack&&bonuses.disadvantage?' · Disadvantage':''))}</option>`;
+   const hypothetical={...c,stats:{...c.stats,arm_component_id:a.id}};
+   const bonuses=weaponMountModifiers(hypothetical,[a]),preview=mountPreview(hypothetical);
+   return `<option value="${esc(a.id)}">${esc(armMountName(a.id)+' — ⚡ '+(cost??'—')+' Energy'+(preview??((!shield&&hasAttack&&bonuses.attack?' · +'+bonuses.attack+' to hit':'')+(melee&&bonuses.damage?' · +'+bonuses.damage+' damage':'')))+(melee&&bonuses.reach?' · +'+bonuses.reach+' ft. reach':'')+(hasAttack&&bonuses.disadvantage?' · Disadvantage':''))}</option>`;
  }).join('')}</select></label><button type="submit" class="btn full"${disabled}>Install on Scraphulk</button></form>`;
 }
 function itemCard(item,hit=null){
@@ -251,7 +277,7 @@ function saveWeaponText(s){
 }
 function weaponActionProfile(c,mounted){
  const mount=weaponMountModifiers(c,mounted),s={...c.stats};
- if(c.category==='melee'){s.reach_ft=(Number(s.reach_ft)||5)+mount.reach;s.damage_bonus=(Number(s.damage_bonus)||0)+mount.damage;}
+ if(c.category==='melee'){s.reach_ft=(Number(s.reach_ft)||5)+mount.reach;s.damage_bonus=weaponDamageBonus(c,mounted);}
  if(c.category==='ranged'&&s.save_dc!=null)return {custom:saveWeaponText(s)};
  if(c.category==='ranged'&&weaponAttackBonus(c,mounted)==null&&typeof s.action_description==='string'&&s.action_description.trim())return {custom:s.action_description.trim()};
  const spell=c.subcategory==='spell'||c.subcategory==='spell_attack'||String(s.attack_type??'').toLowerCase().includes('spell');
@@ -462,6 +488,12 @@ function overviewDamage(){
  }).filter(Boolean);
  return rows.length?`<section class="hulk-damage value-negative" aria-label="Component damage"><h2>Damage</h2>${rows.join('')}</section>`:'';
 }
+function physicalAbilityBlock(abilities){
+ return `<dl class="hulk-core hulk-abilities" aria-label="Physical ability scores">${physicalAbilityKeys.map(key=>{
+   const a=abilities[key],tone=abilityTone(a.modifier);
+   return `<div class="hulk-core-stat" title="${esc(labelize(key)+' — '+(a.count?'average of '+a.count+' working component'+(a.count===1?'':'s')+', rounded down':'no working component provides this score'))}"><dt>${esc(key.slice(0,3).toUpperCase())}</dt><dd class="value-${esc(tone)}">${a.score==null?'—':esc(a.score)}${a.score!=null?`<span class="ability-modifier">(${esc(signedBonus(a.modifier))})</span>`:''}</dd></div>`;
+ }).join('')}</dl>`;
+}
 function renderOverview(){
  const o=computeOverview(S.items,S.projects);
  const installed=sortItems(S.items.filter(c=>c.state==='installed'));
@@ -482,7 +514,7 @@ function renderOverview(){
  ${hasStorageStat('energy_capacity')?hulkSpec('Battery',o.battery+' E',o.battery?'positive':'neutral'):''}
  ${hasStorageStat('protected_energy')?hulkSpec('Capacitor',o.capacitor+' E',o.capacitor?'positive':'neutral'):''}
  ${hulkSpec('Operators',o.operators,o.operators?'positive':'neutral')}
- </dl>`:''}
+ </dl>${physicalAbilityBlock(o.abilities)}`:''}
  ${o.warnings.length?`<div class="warnings"><ul>${o.warnings.map(w=>'<li>'+esc(w)+'</li>').join('')}</ul></div>`:''}
  ${overviewDamage()}
  ${hasMounted('engine')?`${statBlockTraits()}${statBlockActions()}`:''}
@@ -598,7 +630,7 @@ function effectText(e){
  if(e.path==='stats.mount_attack_disadvantage'&&e.op==='set')return e.value?'Mounted weapon attacks have disadvantage':'Restore normal mounted weapon attacks';
  if(e.path==='stats.grapple_advantage'&&e.op==='set')return e.value?'Advantage on Strength (Athletics) checks to grapple':'Remove advantage on grapple checks';
  if(e.path==='stats.shove_advantage'&&e.op==='set')return e.value?'Advantage on Strength (Athletics) checks to shove':'Remove advantage on shove checks';
- const labels={'stats.mount_attack_bonus':'Mounted Weapon Attack Rolls','stats.mount_melee_damage_bonus':'Mounted Melee Damage Rolls','stats.mount_melee_reach_bonus_ft':'Mounted Melee Reach','stats.grapple_reach_ft':'Grapple Reach','stats.attack_bonus':'Attack','stats.range_ft':'Range','stats.area_size_ft':'Area Size','stats.save_dc':'Save DC','stats.attacks_per_activation':'Attacks per Activation','stats.damage_dice_count':'Damage dice','stats.extra_damage_dice_count':'Bonus damage dice','stats.extra_damage_die_sides':'Bonus damage die size','stats.extra_damage_bonus':'Bonus damage','stats.base_speed_ft':'Base Speed','stats.propulsion_speed_ft':'Propulsion Speed','stats.ground_leap_ft':'Ground Leap','stats.air_burst_ft':'Aerial Burst','stats.torque':'Torque','stats.weight_capacity':'Weight Capacity','stats.base_ac':'AC','stats.ac_bonus':'AC','stats.energy_capacity':'Battery Capacity','stats.operator_capacity':'Operator Capacity','stats.occupant_size':'Occupant size','stats.protected_energy':'Protected Energy','base_energy_cost':'Energy Cost','weight':'Weight','hp':'HP','special_features':'Feature'};
+ const labels={'stats.mount_attack_bonus':'Mounted Weapon Attack Rolls','stats.mount_melee_damage_bonus':'Mounted Melee Damage Rolls','stats.mount_melee_reach_bonus_ft':'Mounted Melee Reach','stats.grapple_reach_ft':'Grapple Reach','stats.attack_bonus':'Accuracy Bonus','stats.strength':'Strength','stats.dexterity':'Dexterity','stats.constitution':'Constitution','stats.range_ft':'Range','stats.area_size_ft':'Area Size','stats.save_dc':'Save DC','stats.attacks_per_activation':'Attacks per Activation','stats.damage_dice_count':'Damage dice','stats.extra_damage_dice_count':'Bonus damage dice','stats.extra_damage_die_sides':'Bonus damage die size','stats.extra_damage_bonus':'Bonus damage','stats.base_speed_ft':'Base Speed','stats.propulsion_speed_ft':'Propulsion Speed','stats.ground_leap_ft':'Ground Leap','stats.air_burst_ft':'Aerial Burst','stats.torque':'Torque','stats.weight_capacity':'Weight Capacity','stats.base_ac':'AC','stats.ac_bonus':'AC','stats.energy_capacity':'Battery Capacity','stats.operator_capacity':'Operator Capacity','stats.occupant_size':'Occupant size','stats.protected_energy':'Protected Energy','base_energy_cost':'Energy Cost','weight':'Weight','hp':'HP','special_features':'Feature'};
  const label=labels[e.path]??labelize(String(e.path??'').replace(/^stats\./,''));
  if(e.op==='restore')return 'Restore '+label;
  if(e.op==='remove_key')return 'Remove '+traitInfo({key:e.value}).name;
@@ -736,6 +768,8 @@ function renderDetail(){
  const configOptions=configurationOptions(c),configured=!previews&&item.state==='installed'&&configOptions.length>0,config=mountConfiguration(c);
  if(!previews&&item.state==='installed'&&isArmAttachment(c))stats.push(salvageStat('Mounted On',weaponMountName(c),meta,[],'neutral'));
  if(configured){stats.push(salvageStat('Configuration',config.label,meta,[],'neutral'));if(c.subcategory==='propellers'&&config.value==='top')stats.push(salvageStat('Base Vertical Speed','5 ft.',meta,[],'positive'));}
+ const detailMounted=!previews&&effectiveState(item)==='installed'?operationalMountedComponents(mountedComponents(S.items,S.projects)):[];
+ const physicalAttack=weaponAbilityProfile(c,detailMounted),detailMount=weaponMountModifiers(c,detailMounted);
  const statLabels={mount_attack_bonus:'Mounted Attack Bonus',mount_melee_damage_bonus:'Mounted Melee Damage Bonus',mount_melee_reach_bonus_ft:'Mounted Melee Reach Bonus',grapple_reach_ft:'Grapple Reach',reaction_ac_bonus:'Reaction AC Bonus',ranged_reaction_ac_bonus:'Ranged Reaction AC Bonus',protection_slots:'Protective Layers',absorption_amount:'Damage Reduction',lift:'Lift',vertical_speed_ft:'Base Vertical Speed',propulsion_speed_ft:'Propulsion Speed',ground_leap_ft:'Ground Leap',air_burst_ft:'Horizontal Thrust',balloon_count:'Balloons',weight_capacity:'Capacity',base_ac:'Base AC',torque:'Torque',base_speed_ft:'Base Speed',range_ft:'Range',long_range_ft:'Long Range',area_size_ft:'Area Size',area_shape:'Area Shape',save_dc:'Save DC',save_ability:'Save Ability',attacks_per_activation:'Attacks per Activation',reach_ft:'Reach',attack_bonus:'Attack',efficiency:'Efficiency',energy_capacity:'Battery Capacity',protected_energy:'Protected Energy',operator_capacity:'Operators',occupant_size:'Occupant size',ac_bonus:'AC Bonus',tire_count:'Tires',vulnerability:'Vulnerability',leg_damage_dc:'Damage Check DC',leg_stability_bonus:'Stability Bonus'};
  for(const [k,v] of Object.entries(s)){
    // Booleans and arm-specific calculation fields are mechanics, not display
@@ -744,20 +778,34 @@ function renderDetail(){
    if(k==='mount_configuration'||k==='arm_component_id'||(configured&&c.subcategory==='combustion'&&(config.value==='rear'&&k==='ground_leap_ft'||config.value==='bottom'&&k==='air_burst_ft')))continue;
    if(configured&&c.subcategory==='propellers'&&config.value==='top'&&k==='propulsion_speed_ft'){stats.push(salvageStat('Powered Lift',v,meta,['stats.propulsion_speed_ft'],valuePolarity('stats.propulsion_speed_ft',v)));continue;}
    if(/^balloon_\d+_ruptured$/.test(k)||/^protection_\d+_spent$/.test(k)||['spell_save_advantage','protection_mode','activation_type','reduction_dice_count','reduction_die_sides','mount_attack_disadvantage','grapple_advantage','shove_advantage','precise_manipulation','heavy_lifting','flexible_manipulation'].includes(k)||['damage_dice_count','damage_die_sides','damage_bonus','extra_damage_type','extra_damage_dice_count','extra_damage_die_sides','extra_damage_bonus','extra_damage_enabled','minimum_weight','flat_tires','flat_tire_slots','flat_tire_torque_loss','action_name','action_description','action_energy_cost','save_success'].includes(k)||v==null||typeof v==='object')continue;
-   const mountMods=!previews&&item.state==='installed'?weaponMountModifiers(c,operationalMountedComponents(mountedComponents(S.items,S.projects))):{};
-   const mountBonus=k==='attack_bonus'?mountMods.attack??0:k==='reach_ft'?mountMods.reach??0:0;
+   if(physicalAbilityKeys.includes(k)){
+     const score=componentAbilityScore(c,k);
+     if(score!=null)stats.push(salvageStat(labelize(k),abilityText(score),meta,['stats.'+k],abilityTone(abilityModifier(score))));
+     continue;
+   }
+   if(k==='attack_bonus'&&isWeapon(c)){
+     const installed=!previews&&effectiveState(item)==='installed';
+     const attack=installed?weaponAttackBonus(c,detailMounted):Number(v);
+     const contributions=installed?[physicalAttack.score!=null?signedBonus(physicalAttack.attack)+' '+physicalAttack.ability:null,detailMount.attack?signedBonus(detailMount.attack)+' mount':null].filter(Boolean):[];
+     stats.push(salvageStat(installed?'Attack':'Accuracy Bonus',signedBonus(attack)+(contributions.length?' ('+contributions.join(', ')+')':''),meta,['stats.attack_bonus'],abilityTone(attack)));
+     continue;
+   }
+   const mountBonus=k==='reach_ft'?detailMount.reach:0;
    const display=mountBonus?(k.endsWith('_ft')?'':n(v)+mountBonus>=0?'+':'')+(n(v)+mountBonus)+(k.endsWith('_ft')?' ft.':'')+' (+'+mountBonus+' mount)':k==='lift'&&balloon?.loss?balloon.lift+' / '+v:k==='torque'&&tire?.loss?Math.max(0,n(v)-tire.loss)+' / '+v:k.endsWith('_ft')?v+' ft.':(['attack_bonus','ac_bonus','reaction_ac_bonus','ranged_reaction_ac_bonus','vulnerability','leg_stability_bonus','mount_attack_bonus','mount_melee_damage_bonus'].includes(k)&&v>=0?'+'+v:typeof v==='string'?labelize(v):v);
    stats.push(salvageStat(k==='lift'&&balloon?.loss?'Lift (current / base)':k==='torque'&&tire?.loss?'Torque (current / base)':statLabels[k]??labelize(k),display,meta,['stats.'+k],(k==='torque'&&tire?.loss||k==='lift'&&balloon?.loss)?'negative':valuePolarity('stats.'+k,mountBonus?n(v)+mountBonus:v)));
  }
  if(s.reduction_dice_count!=null&&s.reduction_die_sides!=null)stats.push(salvageStat('Damage Reduction',Math.max(0,n(s.reduction_dice_count))+'d'+Math.max(0,n(s.reduction_die_sides)),meta,['stats.reduction_dice_count','stats.reduction_die_sides'],'positive'));
- const detailMount=(!previews&&item.state==='installed')?weaponMountModifiers(c,operationalMountedComponents(mountedComponents(S.items,S.projects))):{};
- if(s.damage_dice_count!=null)stats.push(salvageStat('Damage',damageString({...s,damage_bonus:n(s.damage_bonus)+(detailMount.damage??0)})+(detailMount.damage?' (+'+detailMount.damage+' mount)':''),meta,['stats.damage_dice_count','stats.damage_die_sides','stats.damage_bonus'],valuePolarity('stats.damage',s.damage_dice_count)));
+ if(s.damage_dice_count!=null){
+   const additions=c.category==='melee'&&!previews&&effectiveState(item)==='installed'?[physicalAttack.score!=null?signedBonus(physicalAttack.damage)+' '+physicalAttack.ability:null,detailMount.damage?signedBonus(detailMount.damage)+' mount':null].filter(Boolean):[];
+   const damage=isWeapon(c)?weaponDamageBonus(c,detailMounted):n(s.damage_bonus);
+   stats.push(salvageStat('Damage',damageString({...s,damage_bonus:damage})+(additions.length?' ('+additions.join(', ')+')':''),meta,['stats.damage_dice_count','stats.damage_die_sides','stats.damage_bonus'],valuePolarity('stats.damage',s.damage_dice_count)));
+ }
  if(s.extra_damage_dice_count!=null){
    const extra=extraDamage(s);
    stats.push(salvageStat((s.extra_damage_type?labelize(s.extra_damage_type)+' ':'Bonus ')+'Damage',extra??'0',meta,['stats.extra_damage_dice_count','stats.extra_damage_die_sides','stats.extra_damage_bonus','stats.extra_damage_enabled'],extra?'positive':s.extra_damage_enabled===false?'negative':'neutral'));
  }
  const host=!previews&&item.state==='attached'?perItem(item.parent_component_id):null;
- const rangedProfile=c.category==='ranged'&&c.kind==='device'?weaponActionProfile(c,!previews&&item.state==='installed'?operationalMountedComponents(mountedComponents(S.items,S.projects)):[]):null;
+ const rangedProfile=c.category==='ranged'&&c.kind==='device'?weaponActionProfile(c,!previews&&effectiveState(item)==='installed'?operationalMountedComponents(mountedComponents(S.items,S.projects)):[]):null;
  const rangedBase=mountedWeaponPower?.base??(s.action_energy_cost??c.base_energy_cost);
  let actions='';
  if(blueprint)actions='';
@@ -785,6 +833,7 @@ function renderDetail(){
  <div class="detail-body salvage-body">
  <header class="salvage-heading">${host?`<div class="modifier-back">${btn('← Back to component','back-to-component',host.id,'secondary small')}<span class="muted small">${esc(cName(host))} · Modifier ${n(item.modifier_slot)}</span></div>`:''}<h2>${esc(title)}</h2><div class="salvage-state">${esc(meta.location)} <span class="status-dash">–</span> ${conditionText(meta)}</div><div class="detail-label">${esc(cat[0]+' · '+subcategoryLabel(c)+(isModifier?' · Modifier':''))}</div></header>
  ${item.state==='salvaged'?'<p class="salvage-destroyed">This component has been permanently destroyed and can no longer be used or collected.</p>':`<div class="detail-info salvage-stats">${stats.join('')}</div>
+ ${isWeapon(c)&&c.stats.attack_bonus!=null&&(previews||item.state!=='installed')?`<p class="muted small">${esc(c.category==='ranged'?'Add the scraphulk’s Dexterity modifier to the Accuracy Bonus when mounted.':(c.special_features??[]).some(f=>f.key==='finesse')?'Finesse: add the higher of the wielding component’s Strength modifier and the scraphulk’s Dexterity modifier to attack and damage rolls when mounted.':'Add the wielding component’s Strength modifier to attack and damage rolls when mounted.')}</p>`:''}
  ${mountedWeaponPower?`<p class="muted small">Energy Cost: ${esc(mountedWeaponPower.weaponCost??'—')} weapon (half of ${esc(mountedWeaponPower.weaponBase??'—')}, rounded up) + ${esc(mountedWeaponPower.armBase??'—')} arm; engine efficiency applied once.</p>`:''}
  ${!previews&&item.state==='installed'&&isArmAttachment(c)&&!weaponMountOperational(c,mountedComponents(S.items,S.projects))?'<p class="notice error">Mounted arm is inoperable or unavailable. This '+(isShield(c)?'shield':'weapon')+' cannot be used.</p>':''}
  ${!blueprint&&!meta.building&&meta.inoperable?`<div class="notice error" role="status"><strong>Inoperable.</strong> ${!previews&&effectiveState(item)==='installed'?'Contributes only weight while mounted.':'Complete the required repairs before mounting or attaching this component.'}</div>`:meta.repairs.length?'<div class="notice error" role="status">Limited performance until the required repairs are complete.</div>':''}
