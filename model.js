@@ -1,6 +1,6 @@
 export const categoryInfo={structure:['Structure','▣'],movement:['Locomotion','◈'],melee:['Melee','⚔'],ranged:['Ranged','◎'],defense:['Defense','⛨'],power:['Power','ϟ'],utility:['Utility','⚒']};
 export const labelize = value => String(value??'').replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase());
-export const subcategoryLabel = c => c.kind==='modifier'&&['melee','ranged'].includes(c.category)&&c.compatibility?.categories?.includes(c.category)&&!c.compatibility?.subcategories?.length?'Universal':(c.magical?'Magical ':'')+(c.category==='utility'&&c.subcategory==='manipulation'?'Manipulator':labelize(c.subcategory));
+export const subcategoryLabel = c => c.kind==='modifier'&&['melee','ranged','structure'].includes(c.category)&&c.compatibility?.categories?.includes(c.category)&&!c.compatibility?.subcategories?.length?'Universal':(c.magical?'Magical ':'')+(c.category==='utility'&&c.subcategory==='manipulation'?'Manipulator':labelize(c.subcategory));
 const clone = v => JSON.parse(JSON.stringify(v));
 export function applyEffect(target,e){
   const segments=String(e.path??'').split('.');
@@ -11,7 +11,12 @@ export function applyEffect(target,e){
   if(e.op==='add' && Number.isFinite(Number(e.value))){
     // Storage extenders may strengthen a working core, but cannot invent or revive one.
     if(e.if_positive===true&&!(Number(node[k])>0))return;
-    node[k]=Number(node[k]??0)+Number(e.value);
+    const previous=Number(node[k]??0),delta=Number(e.value);
+    const next=previous+delta;
+    // A bounded reduction must not push a light part below its minimum,
+    // and must never increase the weight of an already lighter part.
+    node[k]=e.path==='weight'&&delta<0&&Number.isFinite(e.minimum)
+      ?Math.min(previous,Math.max(e.minimum,next)):next;
   }
   else if(e.op==='step_damage_die'&&e.path==='stats.damage_die_sides'){
     const sides=[4,6,8,10,12],index=sides.indexOf(Number(node[k]));
