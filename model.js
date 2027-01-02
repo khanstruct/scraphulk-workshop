@@ -51,8 +51,8 @@ export function effective(item,items,projectList,includeModifiers=true){
   else if(result.stats.efficiency!=null)result.stats.efficiency=Math.max(0,Number(result.stats.efficiency)||0);
   result.weight=Math.max(0,Number(result.weight)||0);result.hp=Math.max(0,Number(result.hp)||0);
   if(result.base_energy_cost!=null)result.base_energy_cost=Number(result.base_energy_cost)===0&&Number(item.energy_cost_override??d.base_energy_cost)===0?0:Math.max(1,Number(result.base_energy_cost)||1);
-  // A melee weapon has no independent energy cost; its mount powers the attack.
-  if(result.kind==='device'&&result.category==='melee')result.base_energy_cost=null;
+  // Ordinary melee weapons are powered only by their mounts; powered drills are an exception.
+  if(result.kind==='device'&&result.category==='melee'&&!isPoweredMelee(result))result.base_energy_cost=null;
   const balloon=balloonProfile(result);
   if(balloon&&balloon.ruptured===balloon.count)result.is_functional=false;
   const protection=protectionProfile(result);
@@ -166,6 +166,13 @@ export function computeOverview(items,projects){
     return max;
   },0);
   const climbingSpeed=Math.floor(speed*climbFactor);
+  // A chassis-mounted drill can bore a path for working ground locomotion.
+  // One drill is sufficient; choose the lowest cost if several are fitted.
+  const burrowDrills=devices.filter(c=>isPoweredMelee(c)&&!weaponArmId(c)&&c.special_features?.some(f=>f.key==='excavator')&&c.base_energy_cost!=null);
+  const hasBurrowing=Boolean(chassis&&burrowDrills.length);
+  const burrowingSpeed=hasBurrowing?Math.floor(speed/2):0;
+  const burrowingBaseEnergy=hasBurrowing&&movementBaseEnergy!=null?movementBaseEnergy+Math.min(...burrowDrills.map(c=>Number(c.base_energy_cost))):null;
+  const burrowingEnergy=burrowingSpeed>0?energyCost(burrowingBaseEnergy,efficiency):null;
 
   const mountedBalloons=physicalDevices.filter(c=>balloonProfile(c));
   const workingBalloons=mountedBalloons.filter(c=>c.is_functional!==false&&balloonProfile(c).lift>0);
@@ -206,13 +213,14 @@ export function computeOverview(items,projects){
   const hp=operational.reduce((s,x)=>s+x.hp,0);
   const ac=chassis?(Number(chassis.stats.base_ac)||0)+operational.reduce((s,x)=>s+(Number(x.stats.ac_bonus)||0),0):null;
   const sum=(key,sub)=>devices.filter(x=>Array.isArray(sub)?sub.includes(x.subcategory):x.subcategory===sub).reduce((s,x)=>s+(Number(x.stats[key])||0),0);
-  return {abilities:physicalAbilityScores(installed),hp,ac,capacity,load,weight,torque,nominalTorque,tireLoss,hasBalloons:mountedBalloons.length>0,hasRotors:mountedRotors.length>0,hasLiftSystems,hasPropellers:mountedPropellers.some(c=>mountConfiguration(c)?.value==='rear'),canFly:verticalValid,canGroundMove:valid,flyingSpeed,flyingEnergy,lift,maxLift,passiveLift,poweredLift,rotorEnergy,rotorRequired,verticalBaseSpeed,verticalSpeed,verticalEnergy,fallRisk,fallReduction,hasGroundLocomotion:physicalDevices.some(c=>c.category==='movement'&&['legs','wheels','treads'].includes(c.subcategory)),speed,hasClimbing:climbFactor>0,climbFactor,climbingSpeed,efficiency,movementBaseEnergy,movementEnergy,
+  return {abilities:physicalAbilityScores(installed),hp,ac,capacity,load,weight,torque,nominalTorque,tireLoss,hasBalloons:mountedBalloons.length>0,hasRotors:mountedRotors.length>0,hasLiftSystems,hasPropellers:mountedPropellers.some(c=>mountConfiguration(c)?.value==='rear'),canFly:verticalValid,canGroundMove:valid,flyingSpeed,flyingEnergy,lift,maxLift,passiveLift,poweredLift,rotorEnergy,rotorRequired,verticalBaseSpeed,verticalSpeed,verticalEnergy,fallRisk,fallReduction,hasGroundLocomotion:physicalDevices.some(c=>c.category==='movement'&&['legs','wheels','treads'].includes(c.subcategory)),speed,hasClimbing:climbFactor>0,climbFactor,climbingSpeed,hasBurrowing,burrowingSpeed,burrowingBaseEnergy,burrowingEnergy,efficiency,movementBaseEnergy,movementEnergy,
     battery:sum('energy_capacity',['energy_storage','battery']),capacitor:sum('protected_energy',['energy_storage','capacitor']),operators:sum('operator_capacity','operator_station'),missing,warnings};
 }
 export function energyCost(base,efficiency){return base==null?null:Number(base)===0?0:Math.max(1,base-efficiency)}
 // The attachment link may be a direct arm parent, or a separate installed
 // weapon linked to an arm by instance ID. A disabled/missing arm is not a ram.
 export function isManipulator(c){return c?.kind==='device'&&c.category==='utility'&&['manipulation','manipulator','arm','arms'].includes(c.subcategory)}
+export function isPoweredMelee(c){return c?.kind==='device'&&c.category==='melee'&&c.stats?.powered_melee===true}
 export function isWeapon(c){return c?.kind==='device'&&['melee','ranged'].includes(c.category)}
 export function isShield(c){return c?.kind==='device'&&c.category==='defense'&&c.subcategory==='shield'}
 export function isArmAttachment(c){return isWeapon(c)||isShield(c)}
@@ -302,10 +310,13 @@ export function rangedAttackPower(c,mounted,efficiency){
 }
 export function meleeAttackPower(c,mounted,efficiency){
   const armId=weaponArmId(c);
-  if(!armId)return {available:true,cost:0,charge:true};
+  const weaponBase=isPoweredMelee(c)?c.base_energy_cost:0;
+  const continuousCost=isPoweredMelee(c)?energyCost(weaponBase,efficiency):null;
+  if(!armId)return {available:true,base:weaponBase,cost:energyCost(weaponBase,efficiency),charge:true,continuousCost};
   const arm=workingWeaponArm(c,mounted);
-  if(!arm)return {available:false,cost:null,charge:false};
-  return {available:true,cost:energyCost(arm.base_energy_cost,efficiency),charge:false};
+  if(!arm)return {available:false,base:null,cost:null,charge:false,continuousCost:null};
+  const base=arm.base_energy_cost==null||weaponBase==null?null:Number(arm.base_energy_cost)+Number(weaponBase);
+  return {available:true,base,cost:energyCost(base,efficiency),charge:false,continuousCost};
 }
 
 export function compatibility(mod,device){
@@ -504,10 +515,16 @@ function manipulatorTrait(component,trait){
   const description=descriptions[trait.key]?.filter(Boolean).join(' ');
   return description?{...trait,description}:trait;
 }
-export function componentTraits(component,resolveName){
+export function componentTraits(component,resolveName,efficiency=null){
   const tire=flatTireProfile(component);
   const protection=protectionProfile(component);
-  const traits=(component.special_features??[]).map(traitInfo).map(f=>{
+  const traits=(component.special_features??[]).map(traitInfo).filter(f=>!(f.key==='excavator'&&component.state==='installed'&&weaponArmId(component))).map(f=>{
+    if(f.key==='continuous_boring'&&isPoweredMelee(component)){
+      const installed=component.state==='installed'&&efficiency!=null;
+      const cost=installed?energyCost(component.base_energy_cost,efficiency):component.base_energy_cost;
+      const description='After hitting a target with the drill, the operator can use their action on subsequent turns to automatically deal the drill’s damage to that target, without making another attack roll, provided neither scraphulk has moved. Doing so requires '+(cost??'—')+' energy'+(installed?'.':' before engine efficiency.');
+      return {...f,description};
+    }
     if(f.key==='flat_tire'&&tire){
       let description=f.description.replace(/\s*Each flat tire reduces Torque(?: by [^.]+)?\./gi,'').trim();
       const dc=Number(component.stats?.flat_tire_dc);
@@ -527,11 +544,13 @@ export function componentTraits(component,resolveName){
 export function overviewTraits(items,projects,resolveName){
   const mounted=operationalMountedComponents(mountedComponents(items,projects));
   const grouped=new Map();
+  const efficiency=Number(mounted.find(c=>c.category==='power'&&c.subcategory==='engine')?.stats.efficiency)||0;
   for(const component of mounted){
-    for(const trait of componentTraits(component,resolveName)){
+    for(const trait of componentTraits(component,resolveName,efficiency)){
       // The Overview has one combined flat-tire condition; individual losses
       // are shown in the separate wheel-pair trackers.
       if(trait.key==='flat_tire_condition')continue;
+      if(trait.key==='continuous_boring'&&!weaponMountOperational(component,mounted))continue;
       if(trait.key==='leg_stability')continue; // one shared rule; individual DCs are shown in Damage
       if(trait.key==='protective_layer')continue; // shown with persistent layer checkboxes
       const key=JSON.stringify([trait.key,trait.name,trait.description,trait.polarity]);
